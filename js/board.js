@@ -84,7 +84,7 @@
 			Array.from(this.el.children).forEach((div, i) => {
 				const sq = this.squareAt(i);
 				const file = FILES.indexOf(sq[0]), rank = Number(sq[1]);
-				const light = (file + rank) % 2 === 1;
+				const light = (file + rank) % 2 === 0;  // a1 (0+1) is donker, h1 (7+1) licht
 				const p = this.position[sq];
 				div.dataset.sq = sq;
 				div.className = 'sq ' + (light ? 'light' : 'dark') +
