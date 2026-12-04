@@ -1,7 +1,8 @@
 // ============================================================================
 // Board: een eenvoudig schaakbord in HTML (geen externe bibliotheek)
 // ============================================================================
-// - 64 vakjes in een CSS-grid, stukken als schaaksymbolen (♚♛♜♝♞♟)
+// - 64 vakjes in een CSS-grid, stukken als SVG (pieces/<set>/wK.svg ...) of als
+//   schaaksymbolen (♚♛♜♝♞♟) wanneer de set 'unicode' is
 // - zetten met klikken (stuk, dan doelvak) of slepen
 // - markeringen: laatste zet, geselecteerd vak, legale doelen, hint, fout
 //
@@ -20,6 +21,7 @@
 			this.el = el;
 			this.cb = callbacks;
 			this.orientation = 'w';
+			this.pieceSet = 'neon';  // map in pieces/, of 'unicode'
 			this.position = {};      // { e4: { type: 'p', color: 'w' } }
 			this.marks = {};         // { lastMove: [..], hint: [..], wrong: [..], good: [..], reveal: [..] }
 			this.selected = null;
@@ -64,6 +66,17 @@
 
 		setOrientation(color) { this.orientation = color; }
 		setMarks(marks) { this.marks = marks || {}; }
+		setPieceSet(name) { this.pieceSet = name || 'neon'; }
+
+		/** Inhoud van een stuk: een SVG-afbeelding, of het schaaksymbool. */
+		pieceContent(p) {
+			if (this.pieceSet === 'unicode') return GLYPH[p.type];
+			return `<img src="pieces/${this.pieceSet}/${p.color}${p.type.toUpperCase()}.svg" alt="" draggable="false">`;
+		}
+
+		pieceClass(p) {
+			return 'piece ' + (p.color === 'w' ? 'white' : 'black') + (this.pieceSet === 'unicode' ? '' : ' svg');
+		}
 
 		render() {
 			const targets = this.selected ? new Set(this.cb.targets(this.selected)) : new Set();
@@ -85,7 +98,7 @@
 				const showRank = (i % 8 === 0);
 				const showFile = (i >= 56);
 				div.innerHTML =
-					(p ? `<span class="piece ${p.color === 'w' ? 'white' : 'black'}${this.drag && this.drag.from === sq ? ' lifted' : ''}">${GLYPH[p.type]}</span>` : '') +
+					(p ? `<span class="${this.pieceClass(p)}${this.drag && this.drag.from === sq ? ' lifted' : ''}">${this.pieceContent(p)}</span>` : '') +
 					(showRank ? `<span class="coord rank">${sq[1]}</span>` : '') +
 					(showFile ? `<span class="coord file">${sq[0]}</span>` : '');
 			});
@@ -124,8 +137,8 @@
 		startDrag(e, sq) {
 			const p = this.position[sq];
 			const ghost = document.createElement('span');
-			ghost.className = 'piece drag-ghost ' + (p.color === 'w' ? 'white' : 'black');
-			ghost.textContent = GLYPH[p.type];
+			ghost.className = this.pieceClass(p) + ' drag-ghost';
+			ghost.innerHTML = this.pieceContent(p);
 			const size = this.el.getBoundingClientRect().width / 8;
 			ghost.style.fontSize = (size * 0.78) + 'px';
 			ghost.style.width = ghost.style.height = size + 'px';

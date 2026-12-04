@@ -160,6 +160,7 @@ details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
 	user-select: none;
 	touch-action: none;
 }
+.board.theme-neon { --sq-light: #3b4a63; --sq-dark: #1f2a3c; }
 .sq { position: relative; display: flex; align-items: center; justify-content: center; }
 .sq.light { background: var(--sq-light); }
 .sq.dark { background: var(--sq-dark); }
@@ -184,6 +185,8 @@ details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
 }
 .piece.white { color: #f8fafc; text-shadow: 0 0 1px #0f172a, 0 0 1px #0f172a, 0 1px 2px rgba(0,0,0,0.6), 1px 0 0 #0f172a, -1px 0 0 #0f172a, 0 -1px 0 #0f172a; }
 .piece.black { color: #0f172a; text-shadow: 0 0 1px #e2e8f0, 0 1px 1px rgba(255,255,255,0.35); }
+.piece.svg { width: 92%; height: 92%; display: flex; }
+.piece.svg img { width: 100%; height: 100%; pointer-events: none; }
 .piece.lifted { opacity: 0.3; }
 .drag-ghost {
 	position: fixed; pointer-events: none; z-index: 50;
@@ -194,6 +197,7 @@ details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
 .coord.file { bottom: 1px; right: 4px; }
 .sq.light .coord { color: var(--sq-dark); }
 .sq.dark .coord { color: var(--sq-light); }
+.board.theme-neon .sq .coord { color: #94a3b8; }
 
 .move-list {
 	width: var(--board-size);

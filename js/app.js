@@ -30,7 +30,8 @@
 
 	const DEFAULT_SETTINGS = {
 		side: 'both', events: [], excluded: [], set: 'all', runLength: 10,
-		pace: 500, autoNext: false, includeGaps: false, vaultName: 'Obsidian TomVB'
+		pace: 500, autoNext: false, includeGaps: false, vaultName: 'Obsidian TomVB',
+		pieceSet: 'neon', boardTheme: 'neon'
 	};
 	const settings = Object.assign({}, DEFAULT_SETTINGS, load(KEYS.settings, {}));
 	let progress = Object.assign(Trainer.emptyProgress(), load(KEYS.progress, {}));
@@ -506,6 +507,13 @@
 		$('paceValue').textContent = (settings.pace / 1000).toFixed(1).replace('.', ',') + ' s';
 	}
 
+	/** Stukkenset en bordkleuren toepassen. */
+	function applyLook() {
+		board.setPieceSet(settings.pieceSet);
+		$('board').classList.toggle('theme-neon', settings.boardTheme === 'neon');
+		board.render();
+	}
+
 	function initSettingsUi() {
 		$('practiceSet').value = settings.set;
 		$('runLength').value = settings.runLength;
@@ -513,6 +521,9 @@
 		$('autoNext').checked = settings.autoNext;
 		$('includeGaps').checked = settings.includeGaps;
 		$('vaultName').value = settings.vaultName;
+		$('pieceSet').value = settings.pieceSet;
+		$('boardTheme').value = settings.boardTheme;
+		applyLook();
 
 		const ui = load(KEYS.ui, { settingsOpen: true });
 		setSettingsOpen(ui.settingsOpen !== false);
@@ -563,6 +574,8 @@
 		$('pace').addEventListener('input', e => { settings.pace = Number(e.target.value); saveSettings(); updateSummary(); });
 		$('autoNext').addEventListener('change', e => { settings.autoNext = e.target.checked; saveSettings(); });
 		$('includeGaps').addEventListener('change', e => { settings.includeGaps = e.target.checked; saveSettings(); renderStats(); updateSummary(); });
+		$('pieceSet').addEventListener('change', e => { settings.pieceSet = e.target.value; saveSettings(); applyLook(); });
+		$('boardTheme').addEventListener('change', e => { settings.boardTheme = e.target.value; saveSettings(); applyLook(); });
 		$('vaultName').addEventListener('change', e => { settings.vaultName = e.target.value.trim() || DEFAULT_SETTINGS.vaultName; saveSettings(); renderNote(); });
 		$('toggleSettings').addEventListener('click', () => {
 			const open = $('settingsBody').hidden;
