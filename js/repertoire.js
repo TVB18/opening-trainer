@@ -1,0 +1,214 @@
+// ============================================================================
+// Repertoire: PGN-bestanden inlezen en terug wegschrijven
+// ============================================================================
+// Elke "partij" in een PGN-bestand is één lijn uit het repertoire.
+// - [White "Ik"]  -> ik speel wit in deze lijn
+// - [Black "Ik"]  -> ik speel zwart
+// - [Event ...]   -> de opening (en de naam van de Obsidian-notitie)
+// - [ChesslyStudie ...], [Frequentie "4.4%"], [Gat "ja"] -> extra info
+//
+// Commentaar ({ ... }) na een zet is de uitleg ("waarom") bij die zet.
+// Dezelfde zet komt vaak in meerdere lijnen voor (gedeeld begin). Daarom
+// bewaren we uitleg per POSITIE IN DE BOOM: de sleutel is de zetreeks tot en
+// met die zet, bv. "e4 c6 d4 d5". Bij het wegschrijven krijgt elke lijn die
+// door die zet gaat dezelfde uitleg.
+//
+// Dit bestand werkt zowel in de browser (window.Repertoire) als in Node
+// (require), zodat de tests het rechtstreeks kunnen gebruiken.
+
+(function (root, factory) {
+	if (typeof module !== 'undefined' && module.exports) {
+		module.exports = factory(require('../vendor/chess.js').Chess);
+	} else {
+		root.Repertoire = factory(root.Chess);
+	}
+})(typeof self !== 'undefined' ? self : this, function (Chess) {
+
+	// ------------------------------------------------------------------
+	// 1) Hulpfuncties
+	// ------------------------------------------------------------------
+
+	/** Sleutel van een positie in de boom: de zetten tot en met index i. */
+	function pathKey(sans, i) {
+		return sans.slice(0, i + 1).join(' ');
+	}
+
+	/** "4.4%" of "4,4%" -> 4.4 ; ontbrekend -> 1 (zodat de lijn toch kans maakt) */
+	function parseFreq(value) {
+		if (!value) return 1;
+		const n = parseFloat(String(value).replace(',', '.'));
+		return isFinite(n) && n > 0 ? n : 1;
+	}
+
+	/** Splits een PGN-bestand in losse partijen (header-blok + zetten). */
+	function splitGames(text) {
+		const games = [];
+		const lines = text.replace(/\r\n?/g, '\n').split('\n');
+		let headers = [];
+		let moves = [];
+		let inMoves = false;
+
+		function flush() {
+			if (headers.length || moves.length) games.push({ headerLines: headers, moveText: moves.join('\n') });
+			headers = [];
+			moves = [];
+			inMoves = false;
+		}
+
+		for (const raw of lines) {
+			const line = raw.trim();
+			if (line.startsWith('[') && line.endsWith(']') && !inMoves) {
+				headers.push(line);
+			} else if (line.startsWith('[') && line.endsWith(']') && inMoves) {
+				// nieuwe partij begint zonder lege lijn ertussen
+				flush();
+				headers.push(line);
+			} else if (line === '') {
+				if (inMoves) flush();
+			} else {
+				inMoves = true;
+				moves.push(raw);
+			}
+		}
+		flush();
+		return games;
+	}
+
+	/** Haal de tags uit de header-regels, met behoud van volgorde. */
+	function parseHeaders(headerLines) {
+		const headers = [];
+		for (const h of headerLines) {
+			const m = h.match(/^\[(\w+)\s+"((?:[^"\\]|\\.)*)"\]$/);
+			if (m) headers.push([m[1], m[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\')]);
+		}
+		return headers;
+	}
+
+	/**
+	 * Zettekst -> { sans: [...], comments: { index: tekst } }
+	 * index -1 = commentaar vóór de eerste zet.
+	 */
+	function parseMoveText(text) {
+		const sans = [];
+		const comments = {};
+		const re = /\{([^}]*)\}|;([^\n]*)|(\d+\.(?:\.\.)?)|(\*|1-0|0-1|1\/2-1\/2)|(\$\d+)|([^\s{};]+)/g;
+		let m;
+		while ((m = re.exec(text)) !== null) {
+			if (m[1] !== undefined || m[2] !== undefined) {
+				const c = (m[1] !== undefined ? m[1] : m[2]).replace(/\s+/g, ' ').trim();
+				if (!c) continue;
+				const idx = sans.length - 1;
+				comments[idx] = comments[idx] ? comments[idx] + ' ' + c : c;
+			} else if (m[3] || m[4] || m[5]) {
+				continue; // zetnummer, uitslag of NAG
+			} else if (m[6]) {
+				let tok = m[6].replace(/^\d+\.+/, ''); // "1.e4" -> "e4"
+				tok = tok.replace(/[!?]+$/, '');
+				if (tok) sans.push(tok);
+			}
+		}
+		return { sans, comments };
+	}
+
+	// ------------------------------------------------------------------
+	// 2) Inlezen
+	// ------------------------------------------------------------------
+
+	/**
+	 * Lees één PGN-bestand.
+	 * @returns {{ lines: Line[], errors: string[] }}
+	 */
+	function parsePgn(text, fileName) {
+		const lines = [];
+		const errors = [];
+		splitGames(text).forEach((g, gameIndex) => {
+			const headers = parseHeaders(g.headerLines);
+			const tag = (name) => (headers.find(h => h[0] === name) || [])[1];
+			const parsed = parseMoveText(g.moveText);
+			if (!parsed.sans.length) return;
+
+			// Zetten controleren met chess.js; meteen de officiële SAN overnemen.
+			const chess = new Chess();
+			const sans = [];
+			for (let i = 0; i < parsed.sans.length; i++) {
+				const mv = chess.move(parsed.sans[i], { sloppy: true });
+				if (!mv) {
+					errors.push(`${fileName || 'PGN'}, partij ${gameIndex + 1} (${tag('Event') || '?'}): zet ${i + 1} "${parsed.sans[i]}" is niet legaal.`);
+					return;
+				}
+				sans.push(mv.san);
+			}
+
+			const side = tag('Black') === 'Ik' ? 'b' : 'w';
+			const event = tag('Event') || 'Onbekende opening';
+			lines.push({
+				id: event + '|' + sans.join(' '),
+				file: fileName || '',
+				headers,
+				event,
+				side,
+				studie: tag('ChesslyStudie') && tag('ChesslyStudie') !== '-' ? tag('ChesslyStudie') : '',
+				freq: parseFreq(tag('Frequentie')),
+				gap: (tag('Gat') || '').toLowerCase() === 'ja',
+				sans,
+				comments: parsed.comments
+			});
+		});
+		return { lines, errors };
+	}
+
+	/**
+	 * Bouw de uitleg-map uit alle lijnen: pad -> tekst.
+	 * Verschillende teksten voor hetzelfde pad worden samengevoegd.
+	 */
+	function collectNotes(lines) {
+		const notes = {};
+		for (const line of lines) {
+			for (const [idx, text] of Object.entries(line.comments)) {
+				const i = Number(idx);
+				const key = i < 0 ? '' : pathKey(line.sans, i);
+				if (!notes[key]) notes[key] = text;
+				else if (!notes[key].includes(text)) notes[key] += ' ' + text;
+			}
+		}
+		return notes;
+	}
+
+	// ------------------------------------------------------------------
+	// 3) Wegschrijven
+	// ------------------------------------------------------------------
+
+	function escapeTag(v) {
+		return String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+	}
+
+	function cleanComment(text) {
+		return String(text).replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+	}
+
+	/** Eén lijn als PGN-tekst, met de uitleg uit de notes-map. */
+	function lineToPgn(line, notes) {
+		const head = line.headers.map(([k, v]) => `[${k} "${escapeTag(v)}"]`).join('\n');
+		const parts = [];
+		const pre = notes[''];
+		if (pre) parts.push(`{ ${cleanComment(pre)} }`);
+		let afterComment = false;
+		line.sans.forEach((san, i) => {
+			const moveNo = Math.floor(i / 2) + 1;
+			if (i % 2 === 0) parts.push(`${moveNo}. ${san}`);
+			else parts.push(afterComment ? `${moveNo}... ${san}` : san);
+			const note = notes[pathKey(line.sans, i)];
+			afterComment = !!note;
+			if (note) parts.push(`{ ${cleanComment(note)} }`);
+		});
+		parts.push('*');
+		return head + '\n\n' + parts.join(' ') + '\n';
+	}
+
+	/** Alle lijnen van één bestand terug als PGN-tekst. */
+	function toPgn(lines, notes) {
+		return lines.map(l => lineToPgn(l, notes)).join('\n');
+	}
+
+	return { parsePgn, collectNotes, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
+});

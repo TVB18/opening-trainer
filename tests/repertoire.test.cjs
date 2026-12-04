@@ -1,0 +1,85 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const R = require('../js/repertoire.js');
+
+const SAMPLE = `[Event "Caro-Kann"]
+[Site "Chessly: Caro-Kann Defense"]
+[White "Repertoire"]
+[Black "Ik"]
+[Result "*"]
+[ChesslyStudie "3.1 The Early Sidelines"]
+[Frequentie "13.9%"]
+
+1. e4 c6 2. Nf3 d5 3. exd5 cxd5 4. d4 { Via een andere zetvolgorde. } 4... Nf6 *
+
+[Event "Caro-Kann"]
+[White "Repertoire"]
+[Black "Ik"]
+[Result "*"]
+[ChesslyStudie "-"]
+[Frequentie "5,9%"]
+[Gat "ja"]
+
+1. e4 c6 2. Nf3 d5 3. e5 { Niet in de cursus. } *
+
+[Event "Weense opening"]
+[White "Ik"]
+[Black "Repertoire"]
+[Result "*"]
+
+1.e4 e5 2.Nc3 Nf6! 3.f4 *
+`;
+
+test('leest lijnen, kant, studie, frequentie en gaten', () => {
+	const { lines, errors } = R.parsePgn(SAMPLE, 'test.pgn');
+	assert.deepEqual(errors, []);
+	assert.equal(lines.length, 3);
+	const [a, b, c] = lines;
+	assert.equal(a.side, 'b');
+	assert.equal(a.event, 'Caro-Kann');
+	assert.equal(a.studie, '3.1 The Early Sidelines');
+	assert.equal(a.freq, 13.9);
+	assert.deepEqual(a.sans, ['e4', 'c6', 'Nf3', 'd5', 'exd5', 'cxd5', 'd4', 'Nf6']);
+	assert.equal(b.freq, 5.9);
+	assert.equal(b.gap, true);
+	assert.equal(b.studie, '');
+	assert.equal(c.side, 'w');
+	assert.equal(c.freq, 1, 'ontbrekende frequentie wordt 1');
+	assert.deepEqual(c.sans, ['e4', 'e5', 'Nc3', 'Nf6', 'f4'], 'zetnummers zonder spatie en !-tekens worden goed gelezen');
+});
+
+test('meldt een illegale zet en slaat die lijn over', () => {
+	const { lines, errors } = R.parsePgn('[Event "X"]\n\n1. e4 e5 2. Ke3 *\n', 'fout.pgn');
+	assert.equal(lines.length, 0);
+	assert.equal(errors.length, 1);
+	assert.match(errors[0], /fout\.pgn.*zet 3 "Ke3"/);
+});
+
+test('uitleg wordt per positie bewaard en gedeeld tussen lijnen', () => {
+	const { lines } = R.parsePgn(SAMPLE, 'test.pgn');
+	const notes = R.collectNotes(lines);
+	assert.equal(notes['e4 c6 Nf3 d5 exd5 cxd5 d4'], 'Via een andere zetvolgorde.');
+	assert.equal(notes['e4 c6 Nf3 d5 e5'], 'Niet in de cursus.');
+
+	// Uitleg bij een gedeelde zet komt in beide Caro-lijnen terecht.
+	notes['e4 c6 Nf3'] = 'Twee paarden-idee';
+	const out = R.toPgn(lines.slice(0, 2), notes);
+	assert.equal((out.match(/Twee paarden-idee/g) || []).length, 2);
+});
+
+test('wegschrijven en opnieuw inlezen geeft hetzelfde repertoire', () => {
+	const { lines } = R.parsePgn(SAMPLE, 'test.pgn');
+	const notes = R.collectNotes(lines);
+	notes['e4'] = 'Centrum {met accolades}';
+	const again = R.parsePgn(R.toPgn(lines, notes), 'test.pgn');
+	assert.deepEqual(again.errors, []);
+	assert.deepEqual(again.lines.map(l => l.sans), lines.map(l => l.sans));
+	assert.deepEqual(again.lines.map(l => l.headers), lines.map(l => l.headers));
+	assert.equal(R.collectNotes(again.lines)['e4'], 'Centrum met accolades');
+});
+
+test('na commentaar bij een witte zet krijgt zwart een zetnummer met ...', () => {
+	const { lines } = R.parsePgn(SAMPLE, 'test.pgn');
+	const out = R.lineToPgn(lines[0], R.collectNotes(lines));
+	assert.match(out, /4\. d4 \{ Via een andere zetvolgorde\. \} 4\.\.\. Nf6 \*/);
+});

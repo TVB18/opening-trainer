@@ -1,0 +1,6 @@
+# Repertoire-bestanden bevatten zetten uit betaalde Chessly-cursussen:
+# die horen in de Obsidian-vault, niet in een publieke repository.
+*.pgn
+repertoire.html
+local/
+.claude/settings.local.json

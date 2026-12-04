@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="nl">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Openingstrainer</title>
+	<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+	<header class="topbar">
+		<h1>Openingstrainer</h1>
+		<span id="sourceStatus" class="pill">Geen repertoire geladen</span>
+	</header>
+
+	<!-- =============================================================
+	     Instellingen (in te klappen, zoals in de Guitar-trainer)
+	     ============================================================= -->
+	<section class="card" id="settingsCard">
+		<div class="card-head">
+			<h2>Instellingen</h2>
+			<span id="settingsSummary" class="muted summary"></span>
+			<button id="toggleSettings" type="button" class="small">Inklappen</button>
+		</div>
+
+		<div id="settingsBody" class="settings-grid">
+			<div class="group">
+				<h3>Repertoire</h3>
+				<div class="row wrap">
+					<button id="pickVault" type="button">Koppel Obsidian-map</button>
+					<button id="reconnectVault" type="button" hidden>Opnieuw verbinden</button>
+					<label class="filebtn">Open PGN-bestanden
+						<input id="pgnFiles" type="file" accept=".pgn" multiple />
+					</label>
+				</div>
+				<p class="muted small-text" id="vaultHelp">Kies de map <b>Schaakopeningen</b> in je vault. De app leest de PGN-bestanden in <b>Assets</b> en schrijft je uitleg daar terug.</p>
+				<label class="field">Naam van je vault (voor de Obsidian-link)
+					<input id="vaultName" type="text" />
+				</label>
+			</div>
+
+			<div class="group">
+				<h3>Wat oefenen</h3>
+				<div class="row wrap" role="radiogroup" aria-label="Kleur">
+					<label class="chip"><input type="radio" name="side" value="w" /> Wit</label>
+					<label class="chip"><input type="radio" name="side" value="b" /> Zwart</label>
+					<label class="chip"><input type="radio" name="side" value="both" /> Beide</label>
+				</div>
+				<div id="eventList" class="row wrap"></div>
+				<details id="lineDetails">
+					<summary>Losse lijnen kiezen <span id="lineCount" class="muted"></span></summary>
+					<div class="row wrap">
+						<button id="linesAll" type="button" class="small">Alle aan</button>
+						<button id="linesNone" type="button" class="small">Alle uit</button>
+					</div>
+					<div id="lineList" class="line-list"></div>
+				</details>
+			</div>
+
+			<div class="group">
+				<h3>Run</h3>
+				<label class="field">Oefenset
+					<select id="practiceSet">
+						<option value="all">Alles</option>
+						<option value="weakest">Zwakste 5</option>
+						<option value="missed">Gemist in vorige run</option>
+						<option value="new">Nog nooit geoefend</option>
+					</select>
+				</label>
+				<label class="field">Lijnen per run
+					<input id="runLength" type="number" min="1" max="100" />
+				</label>
+				<label class="field">Tempo tegenstander <span id="paceValue" class="muted"></span>
+					<input id="pace" type="range" min="100" max="1500" step="100" />
+				</label>
+				<label class="check"><input id="autoNext" type="checkbox" /> Volgende lijn automatisch</label>
+				<label class="check"><input id="includeGaps" type="checkbox" /> Gaten in de cursus meenemen</label>
+			</div>
+		</div>
+	</section>
+
+	<!-- =============================================================
+	     Bord + opdracht + uitleg
+	     ============================================================= -->
+	<main class="deck">
+		<section class="card board-card">
+			<div id="board"></div>
+			<div id="moveList" class="move-list" aria-label="Gespeelde zetten"></div>
+		</section>
+
+		<div class="side-col">
+			<section class="card" id="taskCard">
+				<div class="card-head">
+					<h2>Opdracht</h2>
+					<span id="runProgress" class="pill"></span>
+				</div>
+				<div id="lineInfo" class="line-info muted">Laad je repertoire en klik op Start run.</div>
+				<div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+				<div class="row wrap">
+					<button id="startRun" type="button" class="primary">Start run</button>
+					<button id="hintBtn" type="button" disabled>Hint</button>
+					<button id="revealBtn" type="button" disabled>Toon zet</button>
+					<button id="nextBtn" type="button" disabled>Volgende lijn</button>
+				</div>
+				<p class="muted small-text">Sneltoetsen: H = hint, Spatie = volgende lijn.</p>
+			</section>
+
+			<section class="card" id="noteCard">
+				<div class="card-head">
+					<h2>Waarom</h2>
+					<span id="noteMove" class="pill"></span>
+				</div>
+				<p id="noteHelp" class="muted small-text">Klik een zet in de lijst onder het bord om de uitleg te lezen of aan te vullen.</p>
+				<textarea id="noteText" rows="5" placeholder="Waarom wordt deze zet gespeeld?" disabled></textarea>
+				<div class="row wrap">
+					<button id="saveNote" type="button" disabled>Uitleg opslaan</button>
+					<a id="obsidianLink" class="linkbtn" href="#" hidden>Open notitie in Obsidian</a>
+					<button id="downloadPgn" type="button" hidden>Download PGN</button>
+				</div>
+				<div id="noteStatus" class="muted small-text" role="status" aria-live="polite"></div>
+			</section>
+		</div>
+	</main>
+
+	<!-- =============================================================
+	     Statistieken
+	     ============================================================= -->
+	<section class="card" id="statsCard">
+		<div class="card-head">
+			<h2>Statistieken</h2>
+			<span id="statsSummary" class="muted summary"></span>
+			<button id="resetStats" type="button" class="small danger">Reset stats</button>
+		</div>
+		<div class="stats-grid">
+			<div class="table-wrap">
+				<h3>Per lijn (zwakste eerst)</h3>
+				<table id="lineTable">
+					<thead><tr><th>Opening</th><th>Lijn</th><th class="num">Keer</th><th class="num">Foutloos</th><th>Laatste 10</th></tr></thead>
+					<tbody></tbody>
+				</table>
+			</div>
+			<div class="table-wrap">
+				<h3>Top 10 runs</h3>
+				<table id="runTable">
+					<thead><tr><th>Datum</th><th class="num">Lijnen</th><th class="num">Fouten</th><th class="num">Tijd</th></tr></thead>
+					<tbody></tbody>
+				</table>
+			</div>
+		</div>
+	</section>
+
+	<script src="vendor/chess.js"></script>
+	<script src="js/repertoire.js"></script>
+	<script src="js/trainer.js"></script>
+	<script src="js/board.js"></script>
+	<script src="js/vault.js"></script>
+	<script src="js/app.js"></script>
+</body>
+</html>

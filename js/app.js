@@ -1,0 +1,687 @@
+// ============================================================================
+// Openingstrainer - app
+// ============================================================================
+// Verbindt de onderdelen:
+//   Repertoire (PGN lezen/schrijven) · Trainer (lijnen kiezen, drill, voortgang)
+//   Board (bord tekenen, zetten) · Vault (Obsidian-map lezen/schrijven)
+//
+// Opslag in de browser (localStorage):
+//   opening-trainer-settings   instellingen
+//   opening-trainer-progress   voortgang per lijn en top 10 runs
+//   opening-trainer-notes      uitleg die nog niet in een PGN staat
+//                              (alleen als je met losse PGN-bestanden werkt)
+
+(function () {
+	'use strict';
+
+	const $ = (id) => document.getElementById(id);
+	const KEYS = { settings: 'opening-trainer-settings', progress: 'opening-trainer-progress', notes: 'opening-trainer-notes', ui: 'opening-trainer-ui' };
+
+	// ------------------------------------------------------------------
+	// 1) Opslag
+	// ------------------------------------------------------------------
+	function load(key, fallback) {
+		try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; }
+		catch (e) { return fallback; }
+	}
+	function save(key, value) {
+		try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* vol of geblokkeerd */ }
+	}
+
+	const DEFAULT_SETTINGS = {
+		side: 'both', events: [], excluded: [], set: 'all', runLength: 10,
+		pace: 500, autoNext: false, includeGaps: false, vaultName: 'Obsidian TomVB'
+	};
+	const settings = Object.assign({}, DEFAULT_SETTINGS, load(KEYS.settings, {}));
+	let progress = Object.assign(Trainer.emptyProgress(), load(KEYS.progress, {}));
+	let localNotes = load(KEYS.notes, {});
+
+	const saveSettings = () => save(KEYS.settings, settings);
+	const saveProgress = () => save(KEYS.progress, progress);
+
+	// ------------------------------------------------------------------
+	// 2) Toestand
+	// ------------------------------------------------------------------
+	const state = {
+		source: null,        // 'vault' | 'files' | null
+		files: [],           // [{ name, lines }]
+		lines: [],           // alle lijnen uit alle bestanden
+		notes: {},           // pad -> uitleg
+		run: null,           // { total, done, mistakes, missed, start, results }
+		drill: null,
+		lastLineId: null,
+		selectedPly: -1,     // zet waarvan de uitleg getoond wordt
+		marks: {},
+		opponentTimer: null,
+		nextTimer: null,
+		pendingVault: null   // bewaarde map die nog toestemming nodig heeft
+	};
+
+	// ------------------------------------------------------------------
+	// 3) Bord
+	// ------------------------------------------------------------------
+	const board = new Board($('board'), {
+		canPick(sq) {
+			const d = state.drill;
+			if (!d || !d.isUserTurn) return false;
+			const p = d.chess.get(sq);
+			return !!p && p.color === d.userColor;
+		},
+		targets(sq) {
+			const d = state.drill;
+			if (!d || !d.isUserTurn) return [];
+			return d.chess.moves({ square: sq, verbose: true }).map(m => m.to);
+		},
+		onMove(from, to) { userMove(from, to); }
+	});
+
+	function drawBoard() {
+		const chess = state.drill ? state.drill.chess : new Chess();
+		board.setOrientation(state.drill ? state.drill.userColor : (settings.side === 'b' ? 'b' : 'w'));
+		board.setPosition(chess.board());
+		board.setMarks(state.marks);
+		board.render();
+	}
+
+	// ------------------------------------------------------------------
+	// 4) Repertoire laden
+	// ------------------------------------------------------------------
+	function applyFiles(files, source) {
+		const parsed = [];
+		const errors = [];
+		for (const f of files) {
+			const r = Repertoire.parsePgn(f.text, f.name);
+			parsed.push({ name: f.name, lines: r.lines });
+			errors.push(...r.errors);
+		}
+		state.files = parsed;
+		state.lines = parsed.flatMap(f => f.lines);
+		state.notes = Repertoire.collectNotes(state.lines);
+		if (source === 'files') Object.assign(state.notes, localNotes);
+		state.source = source;
+
+		const white = state.lines.filter(l => l.side === 'w').length;
+		const black = state.lines.length - white;
+		const where = source === 'vault' ? `Obsidian-map "${Vault.folderName()}"` : 'losse PGN-bestanden';
+		setStatus(`${state.lines.length} lijnen (${white} wit, ${black} zwart) uit ${where}`, errors.length ? 'warn' : 'ok');
+		if (errors.length) setFeedback(errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} andere)` : ''), 'bad');
+		$('downloadPgn').hidden = source !== 'files';
+		buildSelectionUi();
+		renderStats();
+		updateSummary();
+		resetBoard();
+	}
+
+	async function loadFromVault() {
+		const files = await Vault.readPgns();
+		if (!files.length) {
+			setStatus('Geen PGN-bestanden gevonden in de gekozen map', 'warn');
+			return;
+		}
+		applyFiles(files, 'vault');
+	}
+
+	function setStatus(text, kind) {
+		const el = $('sourceStatus');
+		el.textContent = text;
+		el.className = 'pill' + (kind ? ' ' + kind : '');
+	}
+
+	// ------------------------------------------------------------------
+	// 5) Selectie-UI (kleur, openingen, losse lijnen)
+	// ------------------------------------------------------------------
+	function eventsForSide() {
+		const seen = [];
+		for (const l of state.lines) {
+			if ((settings.side === 'both' || l.side === settings.side) && !seen.includes(l.event)) seen.push(l.event);
+		}
+		return seen;
+	}
+
+	function lineLabel(line, maxMoves) {
+		const parts = [];
+		line.sans.forEach((san, i) => {
+			if (i % 2 === 0) parts.push(`${i / 2 + 1}.${san}`);
+			else parts.push(san);
+		});
+		if (maxMoves && parts.length > maxMoves) return '… ' + parts.slice(-maxMoves).join(' ');
+		return parts.join(' ');
+	}
+
+	function buildSelectionUi() {
+		document.querySelectorAll('input[name="side"]').forEach(r => { r.checked = r.value === settings.side; });
+
+		const events = eventsForSide();
+		$('eventList').innerHTML = events.map(ev => {
+			const on = !settings.events.length || settings.events.includes(ev);
+			return `<label class="chip"><input type="checkbox" data-event="${escapeHtml(ev)}" ${on ? 'checked' : ''}/> ${escapeHtml(ev)}</label>`;
+		}).join('') || '<span class="muted small-text">Nog geen repertoire geladen.</span>';
+
+		const excluded = new Set(settings.excluded);
+		let html = '';
+		let count = 0, on = 0;
+		for (const ev of events) {
+			const lines = state.lines.filter(l => l.event === ev && (settings.side === 'both' || l.side === settings.side));
+			html += `<h4>${escapeHtml(ev)}</h4>`;
+			for (const l of lines) {
+				count++;
+				const checked = !excluded.has(l.id);
+				if (checked) on++;
+				html += `<label><input type="checkbox" data-line="${escapeHtml(l.id)}" ${checked ? 'checked' : ''}/> ${escapeHtml(lineLabel(l))}${l.gap ? ' <span class="gap-tag">(gat)</span>' : ''}</label>`;
+			}
+		}
+		$('lineList').innerHTML = html;
+		$('lineCount').textContent = count ? `(${on}/${count} aan)` : '';
+	}
+
+	function selectedEvents() {
+		const boxes = Array.from(document.querySelectorAll('#eventList input[data-event]'));
+		const checked = boxes.filter(b => b.checked).map(b => b.dataset.event);
+		return checked.length === boxes.length ? [] : checked; // leeg = alle
+	}
+
+	// ------------------------------------------------------------------
+	// 6) Runs en lijnen
+	// ------------------------------------------------------------------
+	function currentPool() {
+		return Trainer.buildPool(state.lines, settings, progress);
+	}
+
+	function startRun() {
+		if (!state.lines.length) { setFeedback('Laad eerst je repertoire (Obsidian-map of PGN-bestanden).', 'info'); return; }
+		const { pool, fallback } = currentPool();
+		if (!pool.length) { setFeedback('Geen lijnen in je selectie. Pas de instellingen aan.', 'info'); return; }
+		state.run = { total: settings.runLength, done: 0, mistakes: 0, missed: [], start: Date.now() };
+		if (fallback) setFeedback('Niets gevonden voor deze oefenset; alle geselecteerde lijnen worden gebruikt.', 'info');
+		$('startRun').textContent = 'Nieuwe run';
+		nextLine(!fallback);
+	}
+
+	function nextLine(clearFeedback = true) {
+		clearTimers();
+		if (!state.run) return startRun();
+		if (state.run.done >= state.run.total) return finishRun();
+		const { pool } = currentPool();
+		const line = Trainer.pickLine(pool, progress, Math.random, state.lastLineId);
+		if (!line) return;
+		state.lastLineId = line.id;
+		state.drill = new Trainer.Drill(line);
+		state.selectedPly = -1;
+		state.marks = {};
+		board.clearSelection();
+		if (clearFeedback) setFeedback('', '');
+		renderTask();
+		drawBoard();
+		renderMoves();
+		renderNote();
+		$('nextBtn').disabled = true;
+		scheduleOpponent();
+	}
+
+	function scheduleOpponent() {
+		const d = state.drill;
+		if (!d) return;
+		if (d.done) return finishLine();
+		if (d.isUserTurn) { updateButtons(); return; }
+		updateButtons();
+		state.opponentTimer = setTimeout(() => {
+			const mv = d.playOpponent();
+			if (!mv) return;
+			state.marks = { lastMove: [mv.from, mv.to] };
+			state.selectedPly = d.ply - 1;
+			drawBoard();
+			renderMoves();
+			renderNote();
+			scheduleOpponent();
+		}, settings.pace);
+	}
+
+	function userMove(from, to) {
+		const d = state.drill;
+		if (!d || !d.isUserTurn) return;
+		const res = d.tryMove(from, to);
+		if (!res.legal) { drawBoard(); return; }
+		if (res.ok) {
+			state.marks = { lastMove: [from, to], good: [to] };
+			state.selectedPly = d.ply - 1;
+			setFeedback(d.revealed ? '' : 'Juist!', 'ok');
+			drawBoard();
+			renderMoves();
+			renderNote();
+			renderTask();
+			scheduleOpponent();
+			return;
+		}
+		// Legaal, maar niet jouw repertoirezet
+		state.run && state.run.mistakes++;
+		state.marks = { wrong: [from, to], lastMove: state.marks.lastMove };
+		if (d.wrongHere >= 2) {
+			const exp = d.reveal();
+			state.marks.reveal = [exp.from, exp.to];
+			setFeedback(`${res.san} is niet je repertoirezet. Speel ${exp.san}.`, 'bad');
+		} else {
+			setFeedback(`${res.san} is niet je repertoirezet. Probeer opnieuw.`, 'bad');
+		}
+		renderTask();
+		drawBoard();
+		setTimeout(() => {
+			if (state.drill !== d) return;
+			state.marks.wrong = [];
+			drawBoard();
+		}, 600);
+	}
+
+	function finishLine() {
+		const d = state.drill;
+		if (!d || !state.run) return;
+		Trainer.recordResult(progress, d.line.id, d.mistakes);
+		state.run.done++;
+		if (d.mistakes.length) state.run.missed.push(d.line.id);
+		saveProgress();
+
+		let msg = d.mistakes.length ? `Lijn klaar, met ${d.mistakes.length} fout${d.mistakes.length > 1 ? 'en' : ''}.` : 'Lijn foutloos gespeeld!';
+		if (d.line.gap) msg += ' Hier stopt de Chessly-cursus.';
+		setFeedback(msg, d.mistakes.length ? 'info' : 'done');
+		renderTask();
+		renderStats();
+		updateButtons();
+		$('nextBtn').disabled = false;
+		$('nextBtn').textContent = state.run.done >= state.run.total ? 'Run afsluiten' : 'Volgende lijn';
+		if (settings.autoNext) state.nextTimer = setTimeout(() => nextLine(), 1600);
+	}
+
+	function finishRun() {
+		const r = state.run;
+		const seconds = Math.round((Date.now() - r.start) / 1000);
+		progress.runs.push({ date: Date.now(), lines: r.done, mistakes: r.mistakes, seconds });
+		progress.runs.sort((a, b) => (a.mistakes / a.lines) - (b.mistakes / b.lines) || a.seconds - b.seconds);
+		progress.runs = progress.runs.slice(0, 10);
+		progress.lastMissed = Array.from(new Set(r.missed));
+		saveProgress();
+		state.run = null;
+		state.drill = null;
+		state.marks = {};
+		setFeedback(`Run klaar: ${r.done} lijnen, ${r.mistakes} fouten, ${formatTime(seconds)}.` +
+			(progress.lastMissed.length ? ` Kies "Gemist in vorige run" om de ${progress.lastMissed.length} gemiste lijn(en) te herhalen.` : ''), 'done');
+		$('startRun').textContent = 'Start run';
+		$('nextBtn').disabled = true;
+		$('nextBtn').textContent = 'Volgende lijn';
+		renderTask();
+		renderMoves();
+		renderNote();
+		renderStats();
+		updateButtons();
+		drawBoard();
+	}
+
+	function resetBoard() {
+		clearTimers();
+		state.run = null;
+		state.drill = null;
+		state.marks = {};
+		$('startRun').textContent = 'Start run';
+		renderTask();
+		renderMoves();
+		renderNote();
+		updateButtons();
+		drawBoard();
+	}
+
+	function clearTimers() {
+		clearTimeout(state.opponentTimer);
+		clearTimeout(state.nextTimer);
+	}
+
+	// ------------------------------------------------------------------
+	// 7) Weergave: opdracht, zetten, uitleg
+	// ------------------------------------------------------------------
+	function renderTask() {
+		const r = state.run, d = state.drill;
+		// Tijdens een lijn: het nummer van die lijn; na afloop: het aantal afgewerkte lijnen.
+		const current = r ? (d && !d.done ? r.done + 1 : r.done) : 0;
+		$('runProgress').textContent = r ? `Lijn ${Math.max(current, 1)}/${r.total} · ${r.mistakes} fout${r.mistakes === 1 ? '' : 'en'}` : '';
+		if (!d) {
+			$('lineInfo').innerHTML = state.lines.length ? 'Klik op <b>Start run</b> om te beginnen.' : 'Laad je repertoire en klik op Start run.';
+			return;
+		}
+		const l = d.line;
+		$('lineInfo').innerHTML =
+			`<b>${escapeHtml(l.event)}</b> · je speelt ${l.side === 'w' ? 'wit' : 'zwart'}<br>` +
+			(l.studie ? `Chessly: ${escapeHtml(l.studie)}<br>` : '') +
+			`Komt voor in ${l.freq.toString().replace('.', ',')}% van de partijen` + (l.gap ? ' · <span style="color:var(--neon-amber)">niet in de cursus</span>' : '');
+	}
+
+	function renderMoves() {
+		const d = state.drill;
+		const el = $('moveList');
+		if (!d || !d.ply) { el.innerHTML = '<span class="muted">Nog geen zetten.</span>'; return; }
+		const sans = d.line.sans.slice(0, d.ply);
+		let html = '';
+		sans.forEach((san, i) => {
+			if (i % 2 === 0) html += `<span class="no">${i / 2 + 1}.</span>`;
+			const key = Repertoire.pathKey(d.line.sans, i);
+			const mine = (i % 2 === 0) === (d.userColor === 'w');
+			const cls = [state.notes[key] ? 'has-note' : '', i === state.selectedPly ? 'active' : '', mine ? 'mine' : ''].join(' ');
+			html += `<button type="button" class="${cls}" data-ply="${i}" title="${state.notes[key] ? 'Heeft uitleg' : 'Nog geen uitleg'}">${escapeHtml(san)}</button>`;
+		});
+		el.innerHTML = html;
+	}
+
+	function renderNote() {
+		const d = state.drill;
+		const text = $('noteText');
+		const link = $('obsidianLink');
+		if (!d || state.selectedPly < 0) {
+			$('noteMove').textContent = '';
+			text.value = '';
+			text.disabled = true;
+			$('saveNote').disabled = true;
+			$('noteHelp').hidden = false;
+			link.hidden = !d;
+			if (d) setObsidianLink(d.line.event);
+			return;
+		}
+		const i = state.selectedPly;
+		const san = d.line.sans[i];
+		const label = i % 2 === 0 ? `${i / 2 + 1}.${san}` : `${Math.floor(i / 2) + 1}...${san}`;
+		$('noteMove').textContent = label;
+		text.value = state.notes[Repertoire.pathKey(d.line.sans, i)] || '';
+		text.disabled = false;
+		$('saveNote').disabled = false;
+		$('noteHelp').hidden = true;
+		$('noteStatus').textContent = '';
+		link.hidden = false;
+		setObsidianLink(d.line.event);
+	}
+
+	function setObsidianLink(event) {
+		const folder = Vault.folderName() || 'Schaakopeningen';
+		$('obsidianLink').href = 'obsidian://open?vault=' + encodeURIComponent(settings.vaultName) +
+			'&file=' + encodeURIComponent(folder + '/' + event);
+	}
+
+	function updateButtons() {
+		const d = state.drill;
+		const userTurn = !!d && d.isUserTurn;
+		$('hintBtn').disabled = !userTurn;
+		$('revealBtn').disabled = !userTurn;
+	}
+
+	function setFeedback(text, kind) {
+		const el = $('feedback');
+		el.textContent = text;
+		el.className = 'feedback' + (kind ? ' ' + kind : '');
+	}
+
+	// ------------------------------------------------------------------
+	// 8) Uitleg opslaan
+	// ------------------------------------------------------------------
+	async function saveNote() {
+		const d = state.drill;
+		if (!d || state.selectedPly < 0) return;
+		const key = Repertoire.pathKey(d.line.sans, state.selectedPly);
+		const value = $('noteText').value.trim();
+		if (value) state.notes[key] = value; else delete state.notes[key];
+
+		if (state.source === 'vault') {
+			// Alleen bestanden herschrijven met een lijn die door deze zet gaat.
+			const changed = state.files.filter(f => f.lines.some(l => (l.sans.join(' ') + ' ').startsWith(key + ' ')));
+			try {
+				for (const f of changed) await Vault.writePgn(f.name, Repertoire.toPgn(f.lines, state.notes));
+				$('noteStatus').textContent = `Opgeslagen in ${changed.map(f => f.name).join(', ')}.`;
+			} catch (e) {
+				$('noteStatus').textContent = 'Opslaan in de Obsidian-map is mislukt: ' + e.message + ' Klik op "Opnieuw verbinden" en probeer opnieuw.';
+			}
+		} else {
+			if (value) localNotes[key] = value; else delete localNotes[key];
+			save(KEYS.notes, localNotes);
+			$('noteStatus').textContent = 'Opgeslagen in deze browser. Gebruik "Download PGN" of koppel de Obsidian-map om het in je PGN te zetten.';
+		}
+		renderMoves();
+	}
+
+	function downloadPgns() {
+		for (const f of state.files) {
+			const blob = new Blob([Repertoire.toPgn(f.lines, state.notes)], { type: 'application/x-chess-pgn' });
+			const a = document.createElement('a');
+			a.href = URL.createObjectURL(blob);
+			a.download = f.name;
+			a.click();
+			setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+		}
+	}
+
+	// ------------------------------------------------------------------
+	// 9) Statistieken
+	// ------------------------------------------------------------------
+	function renderStats() {
+		const { pool } = Trainer.buildPool(state.lines, Object.assign({}, settings, { set: 'all' }), progress);
+		const rows = pool.map(l => ({ l, s: progress.lines[l.id], rate: Trainer.errorRate(progress.lines[l.id]) }));
+		rows.sort((a, b) => {
+			const ra = a.rate === null ? -1 : a.rate, rb = b.rate === null ? -1 : b.rate;
+			return rb - ra || b.l.freq - a.l.freq;
+		});
+		$('lineTable').querySelector('tbody').innerHTML = rows.map(({ l, s, rate }) => {
+			const dots = s ? s.history.map(h => `<span class="dot ${h ? 'g' : 'r'}"></span>`).join('') : '';
+			return `<tr><td>${escapeHtml(l.event)}</td><td class="mono">${escapeHtml(lineLabel(l, 4))}</td>` +
+				`<td class="num">${s ? s.attempts : 0}</td>` +
+				`<td class="num">${rate === null ? '–' : Math.round((1 - rate) * 100) + '%'}</td>` +
+				`<td><span class="dots">${dots}</span></td></tr>`;
+		}).join('') || '<tr><td colspan="5" class="muted">Nog geen lijnen.</td></tr>';
+
+		$('runTable').querySelector('tbody').innerHTML = progress.runs.map(r =>
+			`<tr><td>${new Date(r.date).toLocaleDateString('nl-BE')}</td><td class="num">${r.lines}</td><td class="num">${r.mistakes}</td><td class="num">${formatTime(r.seconds)}</td></tr>`
+		).join('') || '<tr><td colspan="4" class="muted">Nog geen runs.</td></tr>';
+
+		const practiced = rows.filter(r => r.s && r.s.attempts).length;
+		$('statsSummary').textContent = rows.length ? `${practiced} van ${rows.length} lijnen geoefend` : '';
+	}
+
+	let resetArmed = false;
+	function resetStats() {
+		const btn = $('resetStats');
+		if (!resetArmed) {
+			resetArmed = true;
+			btn.textContent = 'Klik nogmaals om te wissen';
+			btn.classList.add('confirm');
+			setTimeout(() => { resetArmed = false; btn.textContent = 'Reset stats'; btn.classList.remove('confirm'); }, 3000);
+			return;
+		}
+		resetArmed = false;
+		progress = Trainer.emptyProgress();
+		saveProgress();
+		btn.textContent = 'Reset stats';
+		btn.classList.remove('confirm');
+		renderStats();
+	}
+
+	// ------------------------------------------------------------------
+	// 10) Instellingen
+	// ------------------------------------------------------------------
+	function updateSummary() {
+		const side = { w: 'Wit', b: 'Zwart', both: 'Wit en zwart' }[settings.side];
+		const setName = { all: 'Alles', weakest: 'Zwakste 5', missed: 'Gemist in vorige run', new: 'Nog nooit geoefend' }[settings.set];
+		const { pool } = state.lines.length ? currentPool() : { pool: [] };
+		$('settingsSummary').textContent = `${side} · ${setName} · ${settings.runLength} lijnen per run` + (state.lines.length ? ` · ${pool.length} lijnen in de selectie` : '');
+		$('paceValue').textContent = (settings.pace / 1000).toFixed(1).replace('.', ',') + ' s';
+	}
+
+	function initSettingsUi() {
+		$('practiceSet').value = settings.set;
+		$('runLength').value = settings.runLength;
+		$('pace').value = settings.pace;
+		$('autoNext').checked = settings.autoNext;
+		$('includeGaps').checked = settings.includeGaps;
+		$('vaultName').value = settings.vaultName;
+
+		const ui = load(KEYS.ui, { settingsOpen: true });
+		setSettingsOpen(ui.settingsOpen !== false);
+
+		document.querySelectorAll('input[name="side"]').forEach(r => r.addEventListener('change', () => {
+			settings.side = r.value;
+			settings.events = [];
+			saveSettings();
+			buildSelectionUi();
+			renderStats();
+			updateSummary();
+			if (!state.run) drawBoard();
+		}));
+		$('eventList').addEventListener('change', () => {
+			settings.events = selectedEvents();
+			saveSettings();
+			renderStats();
+			updateSummary();
+		});
+		$('lineList').addEventListener('change', (e) => {
+			const id = e.target.dataset.line;
+			if (!id) return;
+			const set = new Set(settings.excluded);
+			if (e.target.checked) set.delete(id); else set.add(id);
+			settings.excluded = Array.from(set);
+			saveSettings();
+			buildSelectionUi();
+			$('lineDetails').open = true;
+			renderStats();
+			updateSummary();
+		});
+		$('linesAll').addEventListener('click', () => {
+			const visible = new Set(Array.from(document.querySelectorAll('#lineList input[data-line]')).map(i => i.dataset.line));
+			settings.excluded = settings.excluded.filter(id => !visible.has(id));
+			saveSettings(); buildSelectionUi(); renderStats(); updateSummary();
+		});
+		$('linesNone').addEventListener('click', () => {
+			const visible = Array.from(document.querySelectorAll('#lineList input[data-line]')).map(i => i.dataset.line);
+			settings.excluded = Array.from(new Set(settings.excluded.concat(visible)));
+			saveSettings(); buildSelectionUi(); renderStats(); updateSummary();
+		});
+		$('practiceSet').addEventListener('change', e => { settings.set = e.target.value; saveSettings(); updateSummary(); });
+		$('runLength').addEventListener('change', e => {
+			settings.runLength = Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 10));
+			e.target.value = settings.runLength;
+			saveSettings(); updateSummary();
+		});
+		$('pace').addEventListener('input', e => { settings.pace = Number(e.target.value); saveSettings(); updateSummary(); });
+		$('autoNext').addEventListener('change', e => { settings.autoNext = e.target.checked; saveSettings(); });
+		$('includeGaps').addEventListener('change', e => { settings.includeGaps = e.target.checked; saveSettings(); renderStats(); updateSummary(); });
+		$('vaultName').addEventListener('change', e => { settings.vaultName = e.target.value.trim() || DEFAULT_SETTINGS.vaultName; saveSettings(); renderNote(); });
+		$('toggleSettings').addEventListener('click', () => {
+			const open = $('settingsBody').hidden;
+			setSettingsOpen(open);
+			save(KEYS.ui, { settingsOpen: open });
+		});
+	}
+
+	function setSettingsOpen(open) {
+		$('settingsBody').hidden = !open;
+		$('toggleSettings').textContent = open ? 'Inklappen' : 'Openklappen';
+	}
+
+	// ------------------------------------------------------------------
+	// 11) Knoppen, sneltoetsen en opstart
+	// ------------------------------------------------------------------
+	function initEvents() {
+		$('startRun').addEventListener('click', startRun);
+		$('nextBtn').addEventListener('click', () => nextLine());
+		$('hintBtn').addEventListener('click', () => {
+			const d = state.drill;
+			if (!d || !d.isUserTurn) return;
+			const exp = d.expectedMove();
+			state.marks = Object.assign({}, state.marks, { hint: [exp.from] });
+			setFeedback('Hint: dit stuk moet bewegen.', 'info');
+			drawBoard();
+		});
+		$('revealBtn').addEventListener('click', () => {
+			const d = state.drill;
+			if (!d || !d.isUserTurn) return;
+			const wasMistake = d.mistakes.includes(d.ply);
+			const exp = d.reveal();
+			if (!wasMistake && state.run) state.run.mistakes++;
+			state.marks = Object.assign({}, state.marks, { reveal: [exp.from, exp.to] });
+			setFeedback(`De juiste zet is ${exp.san}. Speel hem op het bord.`, 'info');
+			renderTask();
+			drawBoard();
+		});
+		$('moveList').addEventListener('click', (e) => {
+			const b = e.target.closest('button[data-ply]');
+			if (!b) return;
+			state.selectedPly = Number(b.dataset.ply);
+			renderMoves();
+			renderNote();
+		});
+		$('saveNote').addEventListener('click', saveNote);
+		$('noteText').addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveNote(); }
+		});
+		$('downloadPgn').addEventListener('click', downloadPgns);
+		$('resetStats').addEventListener('click', resetStats);
+
+		$('pickVault').addEventListener('click', async () => {
+			try {
+				await Vault.pick();
+				$('reconnectVault').hidden = true;
+				await loadFromVault();
+			} catch (e) {
+				if (e.name !== 'AbortError') setStatus('Kon de map niet openen: ' + e.message, 'warn');
+			}
+		});
+		$('reconnectVault').addEventListener('click', async () => {
+			try {
+				await Vault.reconnect(state.pendingVault);
+				$('reconnectVault').hidden = true;
+				await loadFromVault();
+			} catch (e) {
+				setStatus(e.message, 'warn');
+			}
+		});
+		$('pgnFiles').addEventListener('change', async (e) => {
+			const files = await Promise.all(Array.from(e.target.files).map(async f => ({ name: f.name, text: await f.text() })));
+			if (files.length) applyFiles(files, 'files');
+			e.target.value = '';
+		});
+
+		document.addEventListener('keydown', (e) => {
+			if (e.target.closest('input, textarea, select')) return;
+			if (e.key === 'h' || e.key === 'H') $('hintBtn').click();
+			if (e.key === ' ' && !$('nextBtn').disabled) { e.preventDefault(); $('nextBtn').click(); }
+		});
+	}
+
+	async function init() {
+		initSettingsUi();
+		initEvents();
+		buildSelectionUi();
+		renderStats();
+		updateSummary();
+		resetBoard();
+
+		if (!Vault.supported()) {
+			$('pickVault').disabled = true;
+			$('vaultHelp').textContent = 'Deze browser kan geen map koppelen. Gebruik Chrome of Edge, of open de PGN-bestanden los.';
+			return;
+		}
+		const saved = await Vault.restore();
+		if (!saved) return;
+		if (saved.permission === 'granted') {
+			await Vault.use(saved.handle);
+			try { await loadFromVault(); } catch (e) { setStatus('Kon de bewaarde map niet lezen: ' + e.message, 'warn'); }
+		} else {
+			state.pendingVault = saved.handle;
+			$('reconnectVault').hidden = false;
+			$('reconnectVault').textContent = `Opnieuw verbinden met "${saved.handle.name}"`;
+			setStatus('Klik op "Opnieuw verbinden" om je repertoire te laden', 'warn');
+		}
+	}
+
+	// ------------------------------------------------------------------
+	// 12) Kleine hulpjes
+	// ------------------------------------------------------------------
+	function escapeHtml(s) {
+		return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+	}
+	function formatTime(sec) {
+		const m = Math.floor(sec / 60), s = sec % 60;
+		return `${m}:${String(s).padStart(2, '0')}`;
+	}
+
+	init();
+})();
