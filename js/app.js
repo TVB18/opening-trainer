@@ -145,6 +145,38 @@
 		return seen;
 	}
 
+	/**
+	 * Chessly-info van een lijn: per studie "hoofdstuk › studie",
+	 * bv. "White ONLY Plays Nf3 › 4.1 The Catalan".
+	 */
+	function chesslyLabel(line) {
+		if (!line.studie) return '';
+		const chapters = {};
+		for (const c of (line.hoofdstuk || '').split(' / ')) {
+			const m = c.match(/^(\d+)\s+(.*)$/);
+			if (m) chapters[m[1]] = m[2];
+		}
+		// Studies uit hetzelfde hoofdstuk samen: "The 2 Knights Setup › 1.1 … / 1.2 …"
+		const groups = new Map();
+		for (const st of line.studie.split(' / ')) {
+			const nr = (st.match(/^(\d+)\./) || [])[1];
+			const key = chapters[nr] ? nr : st;
+			if (!groups.has(key)) groups.set(key, []);
+			groups.get(key).push(st);
+		}
+		return [...groups.entries()].map(([key, sts]) =>
+			chapters[key] ? `${chapters[key]} › ${sts.join(' / ')}` : sts.join(' / ')
+		).join(' · ');
+	}
+
+	/** Uitleg bij een transpositie, of '' als de lijn er geen is. */
+	function transposeText(line) {
+		if (!line.transpose) return '';
+		if (!line.transposeFrom) return '↪ Transpositie: een andere zetvolgorde binnen dezelfde studie.';
+		return `↪ Transpositie: begint in ${line.transposeFrom}` +
+			(line.transposeMove ? `; met ${line.transposeMove} kom je in ${line.studie || 'een andere studie'}.` : '.');
+	}
+
 	function lineLabel(line, maxMoves) {
 		const parts = [];
 		line.sans.forEach((san, i) => {
@@ -354,7 +386,8 @@
 		const l = d.line;
 		$('lineInfo').innerHTML =
 			`<b>${escapeHtml(l.event)}</b> · je speelt ${l.side === 'w' ? 'wit' : 'zwart'}<br>` +
-			(l.studie ? `Chessly: ${escapeHtml(l.studie)}<br>` : '') +
+			(l.studie ? `Chessly: ${escapeHtml(chesslyLabel(l))}<br>` : '') +
+			(l.transpose ? `<span class="transpose-note">${escapeHtml(transposeText(l))}</span><br>` : '') +
 			`Komt voor in ${l.freq.toString().replace('.', ',')}% van de partijen` + (l.gap ? ' · <span style="color:var(--neon-amber)">niet in de cursus</span>' : '');
 	}
 
@@ -490,7 +523,9 @@
 		});
 		$('lineTable').querySelector('tbody').innerHTML = rows.map(({ l, s, rate }) => {
 			const dots = s ? s.history.map(h => `<span class="dot ${h ? 'g' : 'r'}"></span>`).join('') : '';
-			return `<tr><td>${escapeHtml(l.event)}</td><td class="mono">${escapeHtml(lineLabel(l, 4))}</td>` +
+			const sub = [chesslyLabel(l), l.transpose ? '↪ transpositie' + (l.transposeMove ? ' via ' + l.transposeMove : '') : '', l.gap ? 'gat' : ''].filter(Boolean).join(' · ');
+			return `<tr><td>${escapeHtml(l.event)}${sub ? `<span class="opening-sub" title="${escapeHtml(transposeText(l) || sub)}">${escapeHtml(sub)}</span>` : ''}</td>` +
+				`<td class="mono">${escapeHtml(lineLabel(l, 4))}</td>` +
 				`<td class="num">${s ? s.attempts : 0}</td>` +
 				`<td class="num">${rate === null ? '–' : Math.round((1 - rate) * 100) + '%'}</td>` +
 				`<td><span class="dots">${dots}</span></td></tr>`;

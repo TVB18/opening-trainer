@@ -23,7 +23,15 @@ file is one line:
 | `[Event "Caro-Kann"]` | The opening; also the name of its Obsidian note |
 | `[ChesslyStudie "3.1 The Early Sidelines"]` | Where to study it (optional) |
 | `[Frequentie "13.9%"]` | Share of games that reach this line (optional, default 1) |
+| `[ChesslyHoofdstuk "4 White ONLY Plays Nf3"]` | The chapter of that study (optional) |
 | `[Gat "ja"]` | The course does not cover this line (optional) |
+| `[Transpositie "ja"]` | The line reaches a course position by another move order (optional) |
+| `[TranspositieVan "6.1 The 2. Nf3 London"]` | The study the line starts in (optional) |
+| `[TranspositieZet "3.c4"]` | The opponent's move that leads into the study above (optional) |
+
+In a transposition your own moves still come from the course: Chessly looks up
+the answer by position, not by move order. The drill shows it as
+"↪ Transpositie: begint in 6.1 …; met 3.c4 kom je in 4.1 The Catalan".
 
 A comment after a move (`{ ... }`) is the explanation of that move. A hint
 for one of your moves goes in the same comment as `[%hint ...]`, for example
@@ -90,6 +98,10 @@ Stored in the browser (`opening-trainer-progress`): per line the attempts,
 clean runs, the last 10 results and mistakes per move; and the top 10 runs
 (fewest mistakes per line, then fastest). **Reset stats** asks for a second
 click.
+
+In the line table, the Opening column also shows the Chessly chapter and study
+(for example "White ONLY Plays Nf3 › 4.1 The Catalan"), and marks transpositions
+and gaps.
 
 ## Code
 

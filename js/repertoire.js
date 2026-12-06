@@ -5,7 +5,9 @@
 // - [White "Ik"]  -> ik speel wit in deze lijn
 // - [Black "Ik"]  -> ik speel zwart
 // - [Event ...]   -> de opening (en de naam van de Obsidian-notitie)
-// - [ChesslyStudie ...], [Frequentie "4.4%"], [Gat "ja"] -> extra info
+// - [ChesslyStudie ...], [ChesslyHoofdstuk ...], [Frequentie "4.4%"], [Gat "ja"] -> extra info
+// - [Transpositie "ja"] -> de lijn komt via een andere zetvolgorde in een positie uit de cursus;
+//   [TranspositieVan "6.1 ..."] = de studie waar ze begint, [TranspositieZet "3.c4"] = de overgang
 //
 // Commentaar ({ ... }) na een zet is de uitleg ("waarom") bij die zet.
 // Een hint staat in hetzelfde commentaar als [%hint ...]: de tekst die je te
@@ -167,6 +169,10 @@
 				studie: tag('ChesslyStudie') && tag('ChesslyStudie') !== '-' ? tag('ChesslyStudie') : '',
 				freq: parseFreq(tag('Frequentie')),
 				gap: (tag('Gat') || '').toLowerCase() === 'ja',
+				hoofdstuk: tag('ChesslyHoofdstuk') || '',
+				transpose: (tag('Transpositie') || '').toLowerCase() === 'ja',
+				transposeFrom: tag('TranspositieVan') || '',
+				transposeMove: tag('TranspositieZet') || '',
 				sans,
 				comments,
 				hints

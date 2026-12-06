@@ -107,3 +107,29 @@ test('hints blijven bewaard bij wegschrijven en worden gedeeld tussen lijnen', (
 	// Zonder hints-map (oude aanroep) verandert er niets aan de uitvoer.
 	assert.equal(R.toPgn(lines, notes), R.toPgn(lines, notes, {}));
 });
+
+test('hoofdstuk en transpositie worden ingelezen en blijven bewaard', () => {
+	const pgn = `[Event "Queen's Gambit Declined"]
+[White "Repertoire"]
+[Black "Ik"]
+[Result "*"]
+[ChesslyStudie "4.1 The Catalan"]
+[Frequentie "1.2%"]
+[ChesslyHoofdstuk "4 White ONLY Plays Nf3"]
+[Transpositie "ja"]
+[TranspositieVan "6.1 The 2. Nf3 London"]
+[TranspositieZet "3.c4"]
+
+1. d4 d5 2. Nf3 e6 3. c4 a6 4. g3 dxc4 *
+`;
+	const { lines, errors } = R.parsePgn(pgn, 'test.pgn');
+	assert.deepEqual(errors, []);
+	const l = lines[0];
+	assert.equal(l.hoofdstuk, '4 White ONLY Plays Nf3');
+	assert.equal(l.transpose, true);
+	assert.equal(l.transposeFrom, '6.1 The 2. Nf3 London');
+	assert.equal(l.transposeMove, '3.c4');
+	assert.match(R.toPgn(lines, {}, {}), /\[TranspositieZet "3\.c4"\]/);
+	// Gewone lijnen hebben geen transpositie.
+	assert.equal(R.parsePgn(SAMPLE, 't').lines[0].transpose, false);
+});
