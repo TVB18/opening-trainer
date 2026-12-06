@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs><filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+<feGaussianBlur in="SourceGraphic" stdDeviation="2.2" result="blur"/>
+<feFlood flood-color="#22d3ee" flood-opacity="0.9"/><feComposite in2="blur" operator="in" result="halo"/>
+<feMerge><feMergeNode in="halo"/><feMergeNode in="SourceGraphic"/></feMerge>
+</filter></defs>
+<g filter="url(#glow)">
+<path d="M27 80 H73 V88 H27 Z" fill="#ecfeff" stroke="#0891b2" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M34 80 C29 63 25 52 29 44 C34 35 45 38 50 48 C55 38 66 35 71 44 C75 52 71 63 66 80 Z" fill="#ecfeff" stroke="#0891b2" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M45 31 H55 L53 41 H47 Z" fill="#ecfeff" stroke="#0891b2" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M50 7 V31" fill="none" stroke="#0891b2" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M42 15 H58" fill="none" stroke="#0891b2" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M36 70 H64" fill="none" stroke="#0891b2" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+</svg>

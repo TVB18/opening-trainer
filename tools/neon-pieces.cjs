@@ -1,11 +1,23 @@
-// Maakt de neon-schaakstukken (pieces/neon/*.svg).
-// Pas vormen of kleuren hier aan en draai opnieuw:  node tools/neon-pieces.cjs
+// Maakt de neon-schaakstukken (pieces/<set>/*.svg).
+// Pas vormen of kleuren hier aan en draai opnieuw:
+//   node tools/neon-pieces.cjs              -> alle sets
+//   node tools/neon-pieces.cjs neon-licht   -> alleen die set
+// Let op: dit overschrijft de SVG-bestanden van die set (ook handmatige aanpassingen).
 const fs = require('fs');
 const path = require('path');
 
-const COLORS = {
-	w: { line: '#67e8f9', fill: '#0b3a4a', glow: '#22d3ee' },   // wit = cyaan
-	b: { line: '#f472b6', fill: '#3b0d2e', glow: '#ec4899' }    // zwart = roze
+// line = omtrek en details, fill = vulling, glow = gloed rond het stuk
+const SETS = {
+	// Wit en zwart verschillen alleen in kleur (cyaan / roze), allebei donker gevuld.
+	neon: {
+		w: { line: '#67e8f9', fill: '#0b3a4a', glow: '#22d3ee' },
+		b: { line: '#f472b6', fill: '#3b0d2e', glow: '#ec4899' }
+	},
+	// Wit is licht gevuld, zwart donker: je ziet het verschil aan de helderheid, de gloed blijft neon.
+	'neon-licht': {
+		w: { line: '#0891b2', fill: '#ecfeff', glow: '#22d3ee' },
+		b: { line: '#f472b6', fill: '#12060f', glow: '#ec4899' }
+	}
 };
 
 // Alle stukken op een canvas van 100 x 100. 'body' wordt gevuld, 'lines' alleen getekend.
@@ -39,8 +51,8 @@ const SHAPES = {
 	}
 };
 
-function svg(color, type) {
-	const c = COLORS[color], s = SHAPES[type];
+function svg(colors, color, type) {
+	const c = colors[color], s = SHAPES[type];
 	const stroke = `stroke="${c.line}" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"`;
 	const parts = [];
 	for (const d of s.body) parts.push(`<path d="${d}" fill="${c.fill}" ${stroke}/>`);
@@ -60,9 +72,13 @@ ${parts.join('\n')}
 `;
 }
 
-const outDir = path.join(__dirname, '..', 'pieces', 'neon');
-fs.mkdirSync(outDir, { recursive: true });
-for (const color of ['w', 'b']) for (const type of Object.keys(SHAPES)) {
-	fs.writeFileSync(path.join(outDir, `${color}${type.toUpperCase()}.svg`), svg(color, type));
+const wanted = process.argv.slice(2);
+for (const name of wanted.length ? wanted : Object.keys(SETS)) {
+	if (!SETS[name]) { console.error('Onbekende set:', name, '- kies uit', Object.keys(SETS).join(', ')); process.exitCode = 1; continue; }
+	const outDir = path.join(__dirname, '..', 'pieces', name);
+	fs.mkdirSync(outDir, { recursive: true });
+	for (const color of ['w', 'b']) for (const type of Object.keys(SHAPES)) {
+		fs.writeFileSync(path.join(outDir, `${color}${type.toUpperCase()}.svg`), svg(SETS[name], color, type));
+	}
+	console.log('12 stukken geschreven naar', outDir);
 }
-console.log('12 stukken geschreven naar', outDir);
