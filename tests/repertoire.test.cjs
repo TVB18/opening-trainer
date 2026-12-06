@@ -83,3 +83,27 @@ test('na commentaar bij een witte zet krijgt zwart een zetnummer met ...', () =>
 	const out = R.lineToPgn(lines[0], R.collectNotes(lines));
 	assert.match(out, /4\. d4 \{ Via een andere zetvolgorde\. \} 4\.\.\. Nf6 \*/);
 });
+
+test('hints staan als [%hint ...] in het commentaar, los van de uitleg', () => {
+	const pgn = '[Event "T"]\n[White "Ik"]\n\n1. e4 { [%hint Neem het centrum.] Centrum } e5 2. Nf3 { [%hint  De pion op e5   hangt. ] } Nc6 *';
+	const { lines, errors } = R.parsePgn(pgn, 't.pgn');
+	assert.deepEqual(errors, []);
+	assert.deepEqual(lines[0].comments, { 0: 'Centrum' });
+	const hints = R.collectHints(lines);
+	assert.equal(hints['e4'], 'Neem het centrum.');
+	assert.equal(hints['e4 e5 Nf3'], 'De pion op e5 hangt.');
+	assert.equal(R.collectNotes(lines)['e4 e5 Nf3'], undefined);
+});
+
+test('hints blijven bewaard bij wegschrijven en worden gedeeld tussen lijnen', () => {
+	const { lines } = R.parsePgn(SAMPLE, 'test.pgn');
+	const notes = R.collectNotes(lines);
+	const hints = { 'e4 c6 Nf3 d5 exd5 cxd5 d4': 'Zoek de [ontwikkelingszet].' };
+	const out = R.toPgn(lines, notes, hints);
+	assert.match(out, /4\. d4 \{ \[%hint Zoek de ontwikkelingszet\.\] Via een andere zetvolgorde\. \} 4\.\.\. Nf6/);
+	const again = R.parsePgn(out, 'test.pgn');
+	assert.equal(R.collectHints(again.lines)['e4 c6 Nf3 d5 exd5 cxd5 d4'], 'Zoek de ontwikkelingszet.');
+	assert.equal(R.collectNotes(again.lines)['e4 c6 Nf3 d5 exd5 cxd5 d4'], 'Via een andere zetvolgorde.');
+	// Zonder hints-map (oude aanroep) verandert er niets aan de uitvoer.
+	assert.equal(R.toPgn(lines, notes), R.toPgn(lines, notes, {}));
+});

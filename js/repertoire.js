@@ -8,6 +8,8 @@
 // - [ChesslyStudie ...], [Frequentie "4.4%"], [Gat "ja"] -> extra info
 //
 // Commentaar ({ ... }) na een zet is de uitleg ("waarom") bij die zet.
+// Een hint staat in hetzelfde commentaar als [%hint ...]: de tekst die je te
+// zien krijgt vóór je die zet moet spelen, bv. { [%hint De pion op e5 hangt.] Uitleg }.
 // Dezelfde zet komt vaak in meerdere lijnen voor (gedeeld begin). Daarom
 // bewaren we uitleg per POSITIE IN DE BOOM: de sleutel is de zetreeks tot en
 // met die zet, bv. "e4 c6 d4 d5". Bij het wegschrijven krijgt elke lijn die
@@ -27,6 +29,9 @@
 	// ------------------------------------------------------------------
 	// 1) Hulpfuncties
 	// ------------------------------------------------------------------
+
+	/** Een hint in een commentaar: [%hint tekst] */
+	const HINT_RE = /\[%hint\s+([^\]]*)\]/g;
 
 	/** Sleutel van een positie in de boom: de zetten tot en met index i. */
 	function pathKey(sans, i) {
@@ -139,6 +144,18 @@
 				sans.push(mv.san);
 			}
 
+			// Hints uit het commentaar halen; de rest is de uitleg.
+			const hints = {};
+			const comments = {};
+			for (const [idx, text] of Object.entries(parsed.comments)) {
+				const rest = text.replace(HINT_RE, (_, h) => {
+					const t = h.replace(/\s+/g, ' ').trim();
+					if (t) hints[idx] = hints[idx] ? hints[idx] + ' ' + t : t;
+					return ' ';
+				}).replace(/\s+/g, ' ').trim();
+				if (rest) comments[idx] = rest;
+			}
+
 			const side = tag('Black') === 'Ik' ? 'b' : 'w';
 			const event = tag('Event') || 'Onbekende opening';
 			lines.push({
@@ -151,7 +168,8 @@
 				freq: parseFreq(tag('Frequentie')),
 				gap: (tag('Gat') || '').toLowerCase() === 'ja',
 				sans,
-				comments: parsed.comments
+				comments,
+				hints
 			});
 		});
 		return { lines, errors };
@@ -162,9 +180,18 @@
 	 * Verschillende teksten voor hetzelfde pad worden samengevoegd.
 	 */
 	function collectNotes(lines) {
+		return collectByPath(lines, 'comments');
+	}
+
+	/** Zelfde voor de hints: pad -> hinttekst. */
+	function collectHints(lines) {
+		return collectByPath(lines, 'hints');
+	}
+
+	function collectByPath(lines, field) {
 		const notes = {};
 		for (const line of lines) {
-			for (const [idx, text] of Object.entries(line.comments)) {
+			for (const [idx, text] of Object.entries(line[field] || {})) {
 				const i = Number(idx);
 				const key = i < 0 ? '' : pathKey(line.sans, i);
 				if (!notes[key]) notes[key] = text;
@@ -186,8 +213,12 @@
 		return String(text).replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
 	}
 
-	/** Eén lijn als PGN-tekst, met de uitleg uit de notes-map. */
-	function lineToPgn(line, notes) {
+	function cleanHint(text) {
+		return String(text).replace(/[{}[\]]/g, '').replace(/\s+/g, ' ').trim();
+	}
+
+	/** Eén lijn als PGN-tekst, met de uitleg uit de notes-map en de hints. */
+	function lineToPgn(line, notes, hints = {}) {
 		const head = line.headers.map(([k, v]) => `[${k} "${escapeTag(v)}"]`).join('\n');
 		const parts = [];
 		const pre = notes[''];
@@ -197,18 +228,21 @@
 			const moveNo = Math.floor(i / 2) + 1;
 			if (i % 2 === 0) parts.push(`${moveNo}. ${san}`);
 			else parts.push(afterComment ? `${moveNo}... ${san}` : san);
-			const note = notes[pathKey(line.sans, i)];
-			afterComment = !!note;
-			if (note) parts.push(`{ ${cleanComment(note)} }`);
+			const key = pathKey(line.sans, i);
+			const hint = hints[key] ? cleanHint(hints[key]) : '';
+			const note = notes[key] ? cleanComment(notes[key]) : '';
+			const comment = [hint ? `[%hint ${hint}]` : '', note].filter(Boolean).join(' ');
+			afterComment = !!comment;
+			if (comment) parts.push(`{ ${comment} }`);
 		});
 		parts.push('*');
 		return head + '\n\n' + parts.join(' ') + '\n';
 	}
 
 	/** Alle lijnen van één bestand terug als PGN-tekst. */
-	function toPgn(lines, notes) {
-		return lines.map(l => lineToPgn(l, notes)).join('\n');
+	function toPgn(lines, notes, hints) {
+		return lines.map(l => lineToPgn(l, notes, hints)).join('\n');
 	}
 
-	return { parsePgn, collectNotes, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
+	return { parsePgn, collectNotes, collectHints, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
 });

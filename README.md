@@ -25,7 +25,10 @@ file is one line:
 | `[Frequentie "13.9%"]` | Share of games that reach this line (optional, default 1) |
 | `[Gat "ja"]` | The course does not cover this line (optional) |
 
-A comment after a move (`{ ... }`) is the explanation of that move.
+A comment after a move (`{ ... }`) is the explanation of that move. A hint
+for one of your moves goes in the same comment as `[%hint ...]`, for example
+`5. Nf3 { [%hint The pawn on e5 hangs.] Develops and attacks e5. }`. Most
+chess programs hide `[%...]` commands, so the PGN stays readable.
 
 Two ways to load the files:
 
@@ -34,8 +37,9 @@ Two ways to load the files:
   folder itself when there is no `Assets`) and writes explanations back into
   those files. The folder is remembered; on a later visit the browser asks for
   permission again with one click (**Opnieuw verbinden**).
-- **Open PGN-bestanden**: read-only. Explanations are kept in the browser
-  (`opening-trainer-notes`) until you use **Download PGN**.
+- **Open PGN-bestanden**: read-only. Explanations and hints are kept in the
+  browser (`opening-trainer-notes`, `opening-trainer-hints`) until you use
+  **Download PGN**.
 
 The PGN files are ignored by git (`.gitignore`), because the moves come from
 paid Chessly courses.
@@ -49,18 +53,22 @@ paid Chessly courses.
 - Lines are weighted by frequency × weakness: a line you never practised
   counts double, and every recent mistake makes it more likely
   (`lineWeight()` in `js/trainer.js`). The previous line is avoided.
-- **Hint** marks the piece to move. **Toon zet** shows the move and counts as
-  a mistake. Keys: H = hint, Space = next line.
+- **Hint** works in steps: first your own hint text (if the move has one; a
+  dot on the button shows that), then the piece to move. **Toon zet** shows
+  the move and counts as a mistake. Keys: H = hint, Space = next line.
 - Practice set: All, Weakest 5, Missed in last run, or Never practised. When
   nothing matches, all selected lines are used.
 - Lines with `[Gat "ja"]` end at the opponent's move; they are left out unless
   **Gaten in de cursus meenemen** is ticked.
 
-## Explanations (Waarom)
+## Explanations and hints (Waarom)
 
 Click a move in the list under the board to read or write its explanation.
-Explanations are stored per position in the tree (the moves up to and including
-that move), so a move shared by several lines gets the same text in every line.
+For your own moves there is a second box, **Hint**: the text you see before
+you play that move. **Opslaan** saves both.
+Explanations and hints are stored per position in the tree (the moves up to
+and including that move), so a move shared by several lines gets the same text
+in every line. Moves with a hint have an amber line in the move list.
 Ctrl+Enter saves. **Open notitie in Obsidian** opens the opening's note
 (`obsidian://open?vault=<vault name>&file=<folder>/<Event>`); set the vault
 name under Settings.

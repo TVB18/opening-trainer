@@ -121,10 +121,15 @@
 					<h2>Waarom</h2>
 					<span id="noteMove" class="pill"></span>
 				</div>
-				<p id="noteHelp" class="muted small-text">Klik een zet in de lijst onder het bord om de uitleg te lezen of aan te vullen.</p>
+				<p id="noteHelp" class="muted small-text">Klik een zet in de lijst onder het bord om de uitleg te lezen of aan te vullen. Bij je eigen zetten kun je ook een hint schrijven.</p>
+				<label class="field" for="noteText">Uitleg (na de zet)</label>
 				<textarea id="noteText" rows="5" placeholder="Waarom wordt deze zet gespeeld?" disabled></textarea>
+				<div id="hintField" hidden>
+					<label class="field" for="hintText">Hint (vóór je de zet speelt)</label>
+					<textarea id="hintText" rows="2" placeholder="Bv. De pion op e5 hangt." disabled></textarea>
+				</div>
 				<div class="row wrap">
-					<button id="saveNote" type="button" disabled>Uitleg opslaan</button>
+					<button id="saveNote" type="button" disabled>Opslaan</button>
 					<a id="obsidianLink" class="linkbtn" href="#" hidden>Open notitie in Obsidian</a>
 					<button id="downloadPgn" type="button" hidden>Download PGN</button>
 				</div>

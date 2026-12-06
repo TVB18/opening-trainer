@@ -9,13 +9,14 @@
 //   opening-trainer-settings   instellingen
 //   opening-trainer-progress   voortgang per lijn en top 10 runs
 //   opening-trainer-notes      uitleg die nog niet in een PGN staat
-//                              (alleen als je met losse PGN-bestanden werkt)
+//   opening-trainer-hints      hints die nog niet in een PGN staan
+//                              (beide alleen als je met losse PGN-bestanden werkt)
 
 (function () {
 	'use strict';
 
 	const $ = (id) => document.getElementById(id);
-	const KEYS = { settings: 'opening-trainer-settings', progress: 'opening-trainer-progress', notes: 'opening-trainer-notes', ui: 'opening-trainer-ui' };
+	const KEYS = { settings: 'opening-trainer-settings', progress: 'opening-trainer-progress', notes: 'opening-trainer-notes', hints: 'opening-trainer-hints', ui: 'opening-trainer-ui' };
 
 	// ------------------------------------------------------------------
 	// 1) Opslag
@@ -36,6 +37,7 @@
 	const settings = Object.assign({}, DEFAULT_SETTINGS, load(KEYS.settings, {}));
 	let progress = Object.assign(Trainer.emptyProgress(), load(KEYS.progress, {}));
 	let localNotes = load(KEYS.notes, {});
+	let localHints = load(KEYS.hints, {});
 
 	const saveSettings = () => save(KEYS.settings, settings);
 	const saveProgress = () => save(KEYS.progress, progress);
@@ -48,6 +50,9 @@
 		files: [],           // [{ name, lines }]
 		lines: [],           // alle lijnen uit alle bestanden
 		notes: {},           // pad -> uitleg
+		hints: {},           // pad -> hint (getoond vóór je die zet speelt)
+		hintPly: -1,         // zet waarvoor de hint-knop al gebruikt werd
+		hintStep: 0,         // 0 = nog niets, 1 = eigen tekst getoond, 2 = stuk getoond
 		run: null,           // { total, done, mistakes, missed, start, results }
 		drill: null,
 		lastLineId: null,
@@ -98,7 +103,8 @@
 		state.files = parsed;
 		state.lines = parsed.flatMap(f => f.lines);
 		state.notes = Repertoire.collectNotes(state.lines);
-		if (source === 'files') Object.assign(state.notes, localNotes);
+		state.hints = Repertoire.collectHints(state.lines);
+		if (source === 'files') { Object.assign(state.notes, localNotes); Object.assign(state.hints, localHints); }
 		state.source = source;
 
 		const white = state.lines.filter(l => l.side === 'w').length;
@@ -362,8 +368,9 @@
 			if (i % 2 === 0) html += `<span class="no">${i / 2 + 1}.</span>`;
 			const key = Repertoire.pathKey(d.line.sans, i);
 			const mine = (i % 2 === 0) === (d.userColor === 'w');
-			const cls = [state.notes[key] ? 'has-note' : '', i === state.selectedPly ? 'active' : '', mine ? 'mine' : ''].join(' ');
-			html += `<button type="button" class="${cls}" data-ply="${i}" title="${state.notes[key] ? 'Heeft uitleg' : 'Nog geen uitleg'}">${escapeHtml(san)}</button>`;
+			const cls = [state.notes[key] ? 'has-note' : '', state.hints[key] ? 'has-hint' : '', i === state.selectedPly ? 'active' : '', mine ? 'mine' : ''].join(' ');
+			const title = (state.notes[key] ? 'Heeft uitleg' : 'Nog geen uitleg') + (state.hints[key] ? ' · heeft een hint' : '');
+			html += `<button type="button" class="${cls}" data-ply="${i}" title="${title}">${escapeHtml(san)}</button>`;
 		});
 		el.innerHTML = html;
 	}
@@ -376,6 +383,9 @@
 			$('noteMove').textContent = '';
 			text.value = '';
 			text.disabled = true;
+			$('hintText').value = '';
+			$('hintText').disabled = true;
+			$('hintField').hidden = true;
 			$('saveNote').disabled = true;
 			$('noteHelp').hidden = false;
 			link.hidden = !d;
@@ -386,8 +396,14 @@
 		const san = d.line.sans[i];
 		const label = i % 2 === 0 ? `${i / 2 + 1}.${san}` : `${Math.floor(i / 2) + 1}...${san}`;
 		$('noteMove').textContent = label;
-		text.value = state.notes[Repertoire.pathKey(d.line.sans, i)] || '';
+		const key = Repertoire.pathKey(d.line.sans, i);
+		text.value = state.notes[key] || '';
 		text.disabled = false;
+		// Een hint heeft alleen zin bij je eigen zetten.
+		const mine = (i % 2 === 0) === (d.userColor === 'w');
+		$('hintField').hidden = !mine;
+		$('hintText').disabled = !mine;
+		$('hintText').value = mine ? (state.hints[key] || '') : '';
 		$('saveNote').disabled = false;
 		$('noteHelp').hidden = true;
 		$('noteStatus').textContent = '';
@@ -405,6 +421,8 @@
 		const d = state.drill;
 		const userTurn = !!d && d.isUserTurn;
 		$('hintBtn').disabled = !userTurn;
+		// Een stip op de knop als je voor deze zet een eigen hint hebt.
+		$('hintBtn').classList.toggle('has-text', userTurn && !!state.hints[Repertoire.pathKey(d.line.sans, d.ply)]);
 		$('revealBtn').disabled = !userTurn;
 	}
 
@@ -423,12 +441,15 @@
 		const key = Repertoire.pathKey(d.line.sans, state.selectedPly);
 		const value = $('noteText').value.trim();
 		if (value) state.notes[key] = value; else delete state.notes[key];
+		const withHint = !$('hintText').disabled;
+		const hint = $('hintText').value.trim();
+		if (withHint) { if (hint) state.hints[key] = hint; else delete state.hints[key]; }
 
 		if (state.source === 'vault') {
 			// Alleen bestanden herschrijven met een lijn die door deze zet gaat.
 			const changed = state.files.filter(f => f.lines.some(l => (l.sans.join(' ') + ' ').startsWith(key + ' ')));
 			try {
-				for (const f of changed) await Vault.writePgn(f.name, Repertoire.toPgn(f.lines, state.notes));
+				for (const f of changed) await Vault.writePgn(f.name, Repertoire.toPgn(f.lines, state.notes, state.hints));
 				$('noteStatus').textContent = `Opgeslagen in ${changed.map(f => f.name).join(', ')}.`;
 			} catch (e) {
 				$('noteStatus').textContent = 'Opslaan in de Obsidian-map is mislukt: ' + e.message + ' Klik op "Opnieuw verbinden" en probeer opnieuw.';
@@ -436,14 +457,19 @@
 		} else {
 			if (value) localNotes[key] = value; else delete localNotes[key];
 			save(KEYS.notes, localNotes);
+			if (withHint) {
+				if (hint) localHints[key] = hint; else delete localHints[key];
+				save(KEYS.hints, localHints);
+			}
 			$('noteStatus').textContent = 'Opgeslagen in deze browser. Gebruik "Download PGN" of koppel de Obsidian-map om het in je PGN te zetten.';
 		}
 		renderMoves();
+		updateButtons();
 	}
 
 	function downloadPgns() {
 		for (const f of state.files) {
-			const blob = new Blob([Repertoire.toPgn(f.lines, state.notes)], { type: 'application/x-chess-pgn' });
+			const blob = new Blob([Repertoire.toPgn(f.lines, state.notes, state.hints)], { type: 'application/x-chess-pgn' });
 			const a = document.createElement('a');
 			a.href = URL.createObjectURL(blob);
 			a.download = f.name;
@@ -598,9 +624,18 @@
 		$('hintBtn').addEventListener('click', () => {
 			const d = state.drill;
 			if (!d || !d.isUserTurn) return;
+			// Stap 1: je eigen hinttekst (als die er is). Stap 2: het stuk dat moet bewegen.
+			if (state.hintPly !== d.ply) { state.hintPly = d.ply; state.hintStep = 0; }
+			const text = state.hints[Repertoire.pathKey(d.line.sans, d.ply)];
+			if (text && state.hintStep === 0) {
+				state.hintStep = 1;
+				setFeedback('Hint: ' + text + ' (nog eens H toont het stuk)', 'info');
+				return;
+			}
 			const exp = d.expectedMove();
+			state.hintStep = 2;
 			state.marks = Object.assign({}, state.marks, { hint: [exp.from] });
-			setFeedback('Hint: dit stuk moet bewegen.', 'info');
+			setFeedback((text ? 'Hint: ' + text + ' · ' : 'Hint: ') + 'dit stuk moet bewegen.', 'info');
 			drawBoard();
 		});
 		$('revealBtn').addEventListener('click', () => {
@@ -622,9 +657,11 @@
 			renderNote();
 		});
 		$('saveNote').addEventListener('click', saveNote);
-		$('noteText').addEventListener('keydown', (e) => {
-			if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveNote(); }
-		});
+		for (const id of ['noteText', 'hintText']) {
+			$(id).addEventListener('keydown', (e) => {
+				if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveNote(); }
+			});
+		}
 		$('downloadPgn').addEventListener('click', downloadPgns);
 		$('resetStats').addEventListener('click', resetStats);
 
