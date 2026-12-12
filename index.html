@@ -87,6 +87,7 @@
 				</label>
 				<label class="check"><input id="autoNext" type="checkbox" /> Volgende lijn automatisch</label>
 				<label class="check"><input id="includeGaps" type="checkbox" /> Gaten in de cursus meenemen</label>
+				<label class="check"><input id="engineOn" type="checkbox" /> Stockfish-analyse in Waarom</label>
 			</div>
 		</div>
 	</section>
@@ -135,6 +136,10 @@
 					<button id="downloadPgn" type="button" hidden>Download PGN</button>
 				</div>
 				<div id="noteStatus" class="muted small-text" role="status" aria-live="polite"></div>
+				<div id="evalBox" class="eval-box" hidden>
+					<div class="eval-head"><h3>Stockfish</h3><div class="eval-bar" title="Evaluatie na de zet: hoe meer gevuld, hoe beter voor jou"><span id="evalBar"></span></div></div>
+					<div id="evalBody" class="eval-body"></div>
+				</div>
 			</section>
 		</div>
 	</main>
@@ -171,6 +176,7 @@
 	<script src="js/trainer.js"></script>
 	<script src="js/board.js"></script>
 	<script src="js/vault.js"></script>
+	<script src="js/engine.js"></script>
 	<script src="js/app.js"></script>
 </body>
 </html>

@@ -81,6 +81,28 @@ Ctrl+Enter saves. **Open notitie in Obsidian** opens the opening's note
 (`obsidian://open?vault=<vault name>&file=<folder>/<Event>`); set the vault
 name under Settings.
 
+## Stockfish (Waarom)
+
+Below the explanation, the Waarom card shows a Stockfish analysis of the
+selected move (depth 14, about a second; switch it off under Settings with
+**Stockfish-analyse in Waarom**):
+
+- the evaluation after the move and before it, always from your side
+  (+ is good for you, 1.00 is about a pawn), in words and as a bar;
+- the three best moves in the position before the move, with the played move
+  ticked, or shown separately when it is not in the top 3;
+- for your moves: how far the next choice (or your move) is from the best;
+  for opponent moves: whether the move gives you something extra.
+
+In an opening the evaluation barely changes after a good move; the gap to the
+alternatives says more. Differences under 0.2 are noise. The analysis only
+looks at the move that was already played, so it never gives away the move
+you still have to find. Results are cached per position in the browser
+(`opening-trainer-engine`). The engine is
+[stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2, lite
+single-threaded (`vendor/stockfish/`, GPL-3.0, see `Copying.txt`); it runs in
+a Web Worker and needs no special server headers.
+
 ## Look
 
 Under Settings, **Stukken** picks the piece set and **Bord** the square colours
@@ -117,8 +139,10 @@ and gaps.
 | `js/board.js` | The board (click or drag) |
 | `pieces/neon/`, `pieces/neon-licht/`, `tools/neon-pieces.cjs` | Neon piece sets and their generator |
 | `js/vault.js` | Obsidian folder via the File System Access API |
+| `js/engine.js` | Stockfish in a Web Worker: UCI parsing, scores, cache |
 | `js/app.js` | Wires everything together |
 | `vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) 0.10.3, BSD licence |
+| `vendor/stockfish/` | [stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2 lite single-threaded, GPL-3.0 (`Copying.txt`) |
 
 Run the checks with Node:
 

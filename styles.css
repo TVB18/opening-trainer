@@ -97,6 +97,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--neon-cyan); }
 .small-text { font-size: 0.82rem; margin: 6px 0 0; }
 .opening-sub { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
 .transpose-note { color: var(--neon-blue); }
+
+/* Stockfish in de Waarom-kaart */
+.eval-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.eval-head { display: flex; align-items: center; gap: 12px; }
+.eval-head h3 { margin: 0; font-size: 0.95rem; }
+.eval-bar { flex: 1; height: 8px; border-radius: 4px; background: #0b1220; border: 1px solid var(--border); overflow: hidden; }
+.eval-bar span { display: block; height: 100%; width: 50%; background: var(--neon-cyan); box-shadow: 0 0 8px var(--neon-cyan); transition: width 0.4s; }
+.eval-body { margin-top: 8px; font-size: 0.9rem; line-height: 1.5; }
+.eval-top { margin: 4px 0 6px 20px; padding: 0; }
+.eval-top li.played { color: var(--neon-green); }
 .row { display: flex; gap: 8px; align-items: center; }
 .row.wrap { flex-wrap: wrap; }
 

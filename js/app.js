@@ -32,7 +32,7 @@
 	const DEFAULT_SETTINGS = {
 		side: 'both', events: [], excluded: [], set: 'all', runLength: 10,
 		pace: 500, autoNext: false, includeGaps: false, vaultName: 'Obsidian TomVB',
-		pieceSet: 'neon', boardTheme: 'neon'
+		pieceSet: 'neon', boardTheme: 'neon', engine: true
 	};
 	const settings = Object.assign({}, DEFAULT_SETTINGS, load(KEYS.settings, {}));
 	let progress = Object.assign(Trainer.emptyProgress(), load(KEYS.progress, {}));
@@ -423,6 +423,7 @@
 			$('noteHelp').hidden = false;
 			link.hidden = !d;
 			if (d) setObsidianLink(d.line.event);
+			renderEval();
 			return;
 		}
 		const i = state.selectedPly;
@@ -442,6 +443,92 @@
 		$('noteStatus').textContent = '';
 		link.hidden = false;
 		setObsidianLink(d.line.event);
+		renderEval();
+	}
+
+	// ------------------------------------------------------------------
+	// Stockfish bij de gekozen zet (alleen in de Waarom-kaart)
+	// ------------------------------------------------------------------
+	const ENGINE_DEPTH = 14;
+	let engine = null;
+	let evalToken = 0;
+
+	/** UCI-zet (e7e6) -> SAN (e6) in een stelling. */
+	function uciToSan(fen, uci) {
+		const c = new Chess(fen);
+		const m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+		return m ? m.san : uci;
+	}
+
+	function renderEval() {
+		const box = $('evalBox');
+		const d = state.drill;
+		if (!settings.engine || !d || state.selectedPly < 0 || typeof Worker === 'undefined') { box.hidden = true; return; }
+		box.hidden = false;
+		const i = state.selectedPly;
+		const ch = new Chess();
+		for (let k = 0; k < i; k++) ch.move(d.line.sans[k]);
+		const fenBefore = ch.fen();
+		const played = ch.move(d.line.sans[i]);
+		const fenAfter = ch.fen();
+		const me = d.userColor;
+		const mine = (i % 2 === 0) === (me === 'w');
+		const token = ++evalToken;
+		if (!engine) engine = new Engine.StockfishEngine();
+		engine.cancelAll();
+		$('evalBody').innerHTML = '<span class="muted">Stockfish rekent…</span>';
+		$('evalBar').style.width = '50%';
+		Promise.all([
+			engine.analyse(fenBefore, { depth: ENGINE_DEPTH, multipv: 3 }),
+			engine.analyse(fenAfter, { depth: ENGINE_DEPTH, multipv: 1 })
+		]).then(([before, after]) => {
+			if (token !== evalToken) return;
+			$('evalBody').innerHTML = evalHtml({ before, after, fenBefore, played, mine, me, label: $('noteMove').textContent });
+			const now = after.lines[0] ? Engine.pawns(after.lines[0].score, me) : 0;
+			$('evalBar').style.width = Engine.barPercent(now) + '%';
+		}).catch(e => {
+			if (token !== evalToken || e.message === 'cancelled') return;
+			$('evalBody').textContent = 'Stockfish is niet beschikbaar: ' + e.message;
+		});
+	}
+
+	function evalHtml({ before, after, fenBefore, played, mine, me, label }) {
+		const E = Engine;
+		if (!before.lines.length || !after.lines.length) return '<span class="muted">Geen analyse: de partij is hier afgelopen.</span>';
+		const vBefore = E.pawns(before.lines[0].score, me);
+		const vAfter = E.pawns(after.lines[0].score, me);
+		const playedUci = played.from + played.to + (played.promotion || '');
+		const rank = before.lines.findIndex(l => l.uci === playedUci);
+		const top = before.lines.map((l, n) => {
+			const san = uciToSan(fenBefore, l.uci);
+			const isPlayed = n === rank;
+			return `<li class="${isPlayed ? 'played' : ''}">${escapeHtml(san)} <span class="mono">${E.formatScore(l.score, me)}</span>${isPlayed ? ' ✓' : ''}</li>`;
+		}).join('');
+		const best = E.pawns(before.lines[0].score, me);
+		const valPlayed = rank >= 0 ? E.pawns(before.lines[rank].score, me) : vAfter;
+		let verdict;
+		if (mine) {
+			if (rank === 0) {
+				const second = before.lines[1] ? E.pawns(before.lines[1].score, me) : null;
+				verdict = second === null ? 'Je zet is de beste.' :
+					`Je zet is de beste; de volgende keuze is ${E.formatPawns(second - best).replace(/^[−+±]/, '')} slechter (${E.describeDelta(second - best)}).`;
+			} else {
+				const gap = valPlayed - best;
+				verdict = `${rank > 0 ? `Je zet staat op plaats ${rank + 1}` : 'Je zet staat niet in de top 3'}, ${E.formatPawns(gap).replace(/^[−+±]/, '')} onder de beste (${E.describeDelta(gap)}).`;
+			}
+		} else {
+			const delta = vAfter - vBefore;
+			verdict = Math.abs(delta) < 0.2 ? 'De tegenstander speelt een goede zet: de stelling verandert nauwelijks.' :
+				delta > 0 ? `Deze zet van de tegenstander geeft je ${E.formatPawns(delta).replace(/^[−+±]/, '')} extra (${E.describeDelta(delta)}): zoek waarom hij zwakker is.` :
+				`Deze zet van de tegenstander kost je ${E.formatPawns(delta).replace(/^[−+±]/, '')} (${E.describeDelta(delta)}).`;
+		}
+		return `<div><b>Na ${escapeHtml(label)}:</b> <span class="mono">${E.formatScore(after.lines[0].score, me)}</span> · ${E.describe(vAfter)}` +
+			` <span class="muted">(ervoor ${E.formatScore(before.lines[0].score, me)})</span></div>` +
+			`<div>${escapeHtml(verdict)}</div>` +
+			`<div class="muted small-text">${mine ? 'Beste zetten voor jou' : 'Beste zetten voor de tegenstander'} in de stelling ervoor:</div>` +
+			`<ol class="eval-top">${top}</ol>` +
+			(rank < 0 ? `<div class="muted small-text">Gespeeld: ${escapeHtml(played.san)} <span class="mono">${E.formatScore(after.lines[0].score, me)}</span></div>` : '') +
+			`<div class="muted small-text">Diepte ${Math.min(before.depth, after.depth)} · scores vanuit jouw standpunt (+ = goed voor jou, 1,00 ≈ een pion).</div>`;
 	}
 
 	function setObsidianLink(event) {
@@ -580,6 +667,7 @@
 		$('runLength').value = settings.runLength;
 		$('pace').value = settings.pace;
 		$('autoNext').checked = settings.autoNext;
+		$('engineOn').checked = settings.engine;
 		$('includeGaps').checked = settings.includeGaps;
 		$('vaultName').value = settings.vaultName;
 		$('pieceSet').value = settings.pieceSet;
@@ -634,6 +722,7 @@
 		});
 		$('pace').addEventListener('input', e => { settings.pace = Number(e.target.value); saveSettings(); updateSummary(); });
 		$('autoNext').addEventListener('change', e => { settings.autoNext = e.target.checked; saveSettings(); });
+		$('engineOn').addEventListener('change', e => { settings.engine = e.target.checked; saveSettings(); renderEval(); });
 		$('includeGaps').addEventListener('change', e => { settings.includeGaps = e.target.checked; saveSettings(); renderStats(); updateSummary(); });
 		$('pieceSet').addEventListener('change', e => { settings.pieceSet = e.target.value; saveSettings(); applyLook(); });
 		$('boardTheme').addEventListener('change', e => { settings.boardTheme = e.target.value; saveSettings(); applyLook(); });
