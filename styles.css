@@ -202,6 +202,8 @@ details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
 .piece.svg { width: 92%; height: 92%; display: flex; }
 .piece.svg img { width: 100%; height: 100%; pointer-events: none; }
 .piece.lifted { opacity: 0.3; }
+/* Geslagen stuk tijdens de animatie: ligt onder het aankomende stuk. */
+.piece.captured { position: absolute; z-index: 2; pointer-events: none; }
 .drag-ghost {
 	position: fixed; pointer-events: none; z-index: 50;
 	display: flex; align-items: center; justify-content: center; cursor: grabbing;

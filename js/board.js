@@ -10,6 +10,9 @@
 //   canPick(square)        -> mag de speler dit stuk oppakken?
 //   targets(square)        -> lijst met legale doelvakken
 //   onMove(from, to)       -> de speler heeft een zet gedaan
+//
+// animateMove(move, ms) laat een zet na render() over het bord glijden
+// (rokade: ook de toren; geslagen stuk verdwijnt pas als de zet aankomt).
 
 (function (root) {
 	const FILES = 'abcdefgh';
@@ -177,6 +180,55 @@
 		}
 
 		clearSelection() { this.selected = null; }
+
+		// --------------------------------------------------------------
+		// Animatie
+		// --------------------------------------------------------------
+		/**
+		 * Laat een zet glijden. Roep dit op ná render(): de stukken staan dan al op
+		 * hun nieuwe vak en worden tijdelijk naar hun oude vak verschoven.
+		 * @param {{from: string, to: string, flags?: string, color?: string, captured?: string}} move
+		 *        chess.js-zet (verbose). Met reverse: true glijdt de zet terug (bij terugbladeren).
+		 * @param {number} ms  duur in milliseconden; 0 = geen animatie
+		 */
+		animateMove(move, ms, reverse) {
+			if (!move || !ms) return;
+			const slides = [[move.from, move.to]];
+			const rank = move.from[1];
+			if (move.flags && move.flags.includes('k')) slides.push(['h' + rank, 'f' + rank]);
+			if (move.flags && move.flags.includes('q')) slides.push(['a' + rank, 'd' + rank]);
+			// Geslagen stuk tonen tot de aanvaller aankomt (bij en passant staat het naast het doelvak).
+			let fade = null;
+			if (move.captured && !reverse) {
+				const sq = move.flags && move.flags.includes('e') ? move.to[0] + move.from[1] : move.to;
+				fade = { sq, piece: { type: move.captured, color: move.color === 'w' ? 'b' : 'w' } };
+			}
+			for (const [a, b] of slides) {
+				const from = reverse ? b : a, to = reverse ? a : b;
+				const fromEl = this.el.querySelector(`[data-sq="${from}"]`);
+				const toEl = this.el.querySelector(`[data-sq="${to}"]`);
+				const piece = toEl && toEl.querySelector('.piece');
+				if (!fromEl || !piece) continue;
+				const r1 = fromEl.getBoundingClientRect(), r2 = toEl.getBoundingClientRect();
+				piece.style.transition = 'none';
+				piece.style.transform = `translate(${r1.left - r2.left}px, ${r1.top - r2.top}px)`;
+				piece.style.zIndex = 20;
+				piece.getBoundingClientRect(); // stijl toepassen vóór de overgang start
+				piece.style.transition = `transform ${ms}ms ease-in-out`;
+				piece.style.transform = '';
+				piece.addEventListener('transitionend', () => { piece.style.zIndex = ''; piece.style.transition = ''; }, { once: true });
+			}
+			if (fade) {
+				const sqEl = this.el.querySelector(`[data-sq="${fade.sq}"]`);
+				if (sqEl) {
+					const ghost = document.createElement('span');
+					ghost.className = this.pieceClass(fade.piece) + ' captured';
+					ghost.innerHTML = this.pieceContent(fade.piece);
+					sqEl.appendChild(ghost);
+					setTimeout(() => ghost.remove(), ms);
+				}
+			}
+		}
 	}
 
 	root.Board = Board;

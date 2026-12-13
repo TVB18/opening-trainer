@@ -72,6 +72,10 @@ paid Chessly courses.
 - **Kopieer FEN / Kopieer PGN** copy the position on the board (FEN) or the
   moves up to it (PGN), also while browsing back. Paste them into Lichess or
   Chess.com analysis (Load FEN / Paste PGN).
+- **Snelheid zetten** (Instellingen) sets how long a piece slides over the
+  board: opponent moves and stepping with ‹ ›. Castling moves the rook too, and
+  a captured piece stays visible until the attacker arrives. Far left = off.
+  This is separate from **Tempo tegenstander**, the wait before the opponent moves.
 - Practice set: All, Weakest 5, Missed in last run, or Never practised. When
   nothing matches, all selected lines are used.
 - Lines with `[Gat "ja"]` end at the opponent's move; they are left out unless

@@ -32,7 +32,7 @@
 	const DEFAULT_SETTINGS = {
 		side: 'both', events: [], excluded: [], set: 'all', runLength: 10,
 		pace: 500, autoNext: false, includeGaps: false, vaultName: 'Obsidian TomVB',
-		pieceSet: 'neon', boardTheme: 'neon', engine: true
+		pieceSet: 'neon', boardTheme: 'neon', engine: true, animMs: 300
 	};
 	const settings = Object.assign({}, DEFAULT_SETTINGS, load(KEYS.settings, {}));
 	let progress = Object.assign(Trainer.emptyProgress(), load(KEYS.progress, {}));
@@ -111,12 +111,22 @@
 		const d = state.drill;
 		if (!d) return;
 		n = Math.max(0, Math.min(n, d.ply));
+		const prev = shownPly();
 		state.viewPly = n >= d.ply ? null : n;
 		state.selectedPly = n - 1;
 		board.clearSelection();
 		drawBoard();
+		// Eén zet vooruit of terug: laat die zet glijden.
+		if (Math.abs(n - prev) === 1) board.animateMove(moveAt(Math.min(n, prev)), settings.animMs, n < prev);
 		renderMoves();
 		renderNote();
+	}
+	/** De zet met index i van de huidige lijn als chess.js-zetobject (van, naar, rokade, slag). */
+	function moveAt(i) {
+		const chess = new Chess();
+		const sans = state.drill.line.sans;
+		for (let k = 0; k < i; k++) chess.move(sans[k]);
+		return chess.move(sans[i]);
 	}
 	/** Terug naar de huidige stelling (de aanroeper tekent opnieuw). */
 	function leaveViewing() { state.viewPly = null; }
@@ -332,6 +342,7 @@
 			state.marks = { lastMove: [mv.from, mv.to] };
 			state.selectedPly = d.ply - 1;
 			drawBoard();
+			board.animateMove(mv, settings.animMs);
 			renderMoves();
 			renderNote();
 			scheduleOpponent();
@@ -717,6 +728,7 @@
 		const { pool } = state.lines.length ? currentPool() : { pool: [] };
 		$('settingsSummary').textContent = `${side} · ${setName} · ${settings.runLength} lijnen per run` + (state.lines.length ? ` · ${pool.length} lijnen in de selectie` : '');
 		$('paceValue').textContent = (settings.pace / 1000).toFixed(1).replace('.', ',') + ' s';
+		$('animValue').textContent = settings.animMs ? (settings.animMs / 1000).toFixed(2).replace('.', ',') + ' s' : 'uit';
 	}
 
 	/** Stukkenset en bordkleuren toepassen. */
@@ -730,6 +742,7 @@
 		$('practiceSet').value = settings.set;
 		$('runLength').value = settings.runLength;
 		$('pace').value = settings.pace;
+		$('animMs').value = settings.animMs;
 		$('autoNext').checked = settings.autoNext;
 		$('engineOn').checked = settings.engine;
 		$('includeGaps').checked = settings.includeGaps;
@@ -785,6 +798,7 @@
 			saveSettings(); updateSummary();
 		});
 		$('pace').addEventListener('input', e => { settings.pace = Number(e.target.value); saveSettings(); updateSummary(); });
+		$('animMs').addEventListener('input', e => { settings.animMs = Number(e.target.value); saveSettings(); updateSummary(); });
 		$('autoNext').addEventListener('change', e => { settings.autoNext = e.target.checked; saveSettings(); });
 		$('engineOn').addEventListener('change', e => { settings.engine = e.target.checked; saveSettings(); renderEval(); });
 		$('includeGaps').addEventListener('change', e => { settings.includeGaps = e.target.checked; saveSettings(); renderStats(); updateSummary(); });
