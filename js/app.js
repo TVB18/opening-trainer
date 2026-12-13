@@ -57,6 +57,7 @@
 		drill: null,
 		lastLineId: null,
 		selectedPly: -1,     // zet waarvan de uitleg getoond wordt
+		viewPly: null,       // terugbladeren: aantal zetten dat het bord toont (null = huidige stelling)
 		marks: {},
 		opponentTimer: null,
 		nextTimer: null,
@@ -69,24 +70,84 @@
 	const board = new Board($('board'), {
 		canPick(sq) {
 			const d = state.drill;
-			if (!d || !d.isUserTurn) return false;
+			if (!d || !d.isUserTurn || isViewing()) return false;
 			const p = d.chess.get(sq);
 			return !!p && p.color === d.userColor;
 		},
 		targets(sq) {
 			const d = state.drill;
-			if (!d || !d.isUserTurn) return [];
+			if (!d || !d.isUserTurn || isViewing()) return [];
 			return d.chess.moves({ square: sq, verbose: true }).map(m => m.to);
 		},
 		onMove(from, to) { userMove(from, to); }
 	});
 
 	function drawBoard() {
-		const chess = state.drill ? state.drill.chess : new Chess();
+		let chess = state.drill ? state.drill.chess : new Chess();
+		let marks = state.marks;
+		if (isViewing()) {
+			// Terugbladeren: de stelling na zet viewPly opnieuw opbouwen.
+			chess = new Chess();
+			let last = null;
+			for (const san of state.drill.line.sans.slice(0, state.viewPly)) last = chess.move(san);
+			marks = last ? { lastMove: [last.from, last.to] } : {};
+		}
 		board.setOrientation(state.drill ? state.drill.userColor : (settings.side === 'b' ? 'b' : 'w'));
 		board.setPosition(chess.board());
-		board.setMarks(state.marks);
+		board.setMarks(marks);
 		board.render();
+		$('board').classList.toggle('viewing', isViewing());
+	}
+
+	// Terugbladeren door de gespeelde zetten
+	function isViewing() {
+		return !!state.drill && state.viewPly !== null && state.viewPly < state.drill.ply;
+	}
+	function shownPly() {
+		return state.drill ? (isViewing() ? state.viewPly : state.drill.ply) : 0;
+	}
+	/** Toon de stelling na n zetten (0 = beginstelling); n = alle gespeelde zetten is de huidige stelling. */
+	function goToPly(n) {
+		const d = state.drill;
+		if (!d) return;
+		n = Math.max(0, Math.min(n, d.ply));
+		state.viewPly = n >= d.ply ? null : n;
+		state.selectedPly = n - 1;
+		board.clearSelection();
+		drawBoard();
+		renderMoves();
+		renderNote();
+	}
+	/** Terug naar de huidige stelling (de aanroeper tekent opnieuw). */
+	function leaveViewing() { state.viewPly = null; }
+	/** chess.js-stelling na de zetten die het bord nu toont. */
+	function shownChess() {
+		const chess = new Chess();
+		if (state.drill) for (const san of state.drill.line.sans.slice(0, shownPly())) chess.move(san);
+		return chess;
+	}
+	async function copyText(text, what) {
+		let ok = true;
+		try {
+			await navigator.clipboard.writeText(text);
+		} catch (e) {
+			// Reserve: oude manier via een tijdelijk tekstvak.
+			const ta = document.createElement('textarea');
+			ta.value = text; document.body.appendChild(ta); ta.select();
+			ok = document.execCommand('copy'); ta.remove();
+		}
+		$('copyMsg').textContent = ok ? `${what} gekopieerd` : 'Kopiëren lukte niet';
+		clearTimeout(state.copyTimer);
+		state.copyTimer = setTimeout(() => { $('copyMsg').textContent = ''; }, 2500);
+	}
+	function updateNav() {
+		const d = state.drill, n = shownPly();
+		$('copyFen').disabled = $('copyPgn').disabled = !d;
+		$('navStart').disabled = $('navBack').disabled = !d || n === 0;
+		$('navFwd').disabled = $('navEnd').disabled = !isViewing();
+		if (!d) { $('navPos').textContent = ''; return; }
+		const where = n === 0 ? 'Beginstelling' : `Na ${n % 2 ? `${(n + 1) / 2}.` : `${n / 2}...`}${d.line.sans[n - 1]}`;
+		$('navPos').textContent = isViewing() ? `${where} · terug` : where;
 	}
 
 	// ------------------------------------------------------------------
@@ -246,6 +307,7 @@
 		state.lastLineId = line.id;
 		state.drill = new Trainer.Drill(line);
 		state.selectedPly = -1;
+		state.viewPly = null;
 		state.marks = {};
 		board.clearSelection();
 		if (clearFeedback) setFeedback('', '');
@@ -266,6 +328,7 @@
 		state.opponentTimer = setTimeout(() => {
 			const mv = d.playOpponent();
 			if (!mv) return;
+			leaveViewing();
 			state.marks = { lastMove: [mv.from, mv.to] };
 			state.selectedPly = d.ply - 1;
 			drawBoard();
@@ -277,7 +340,7 @@
 
 	function userMove(from, to) {
 		const d = state.drill;
-		if (!d || !d.isUserTurn) return;
+		if (!d || !d.isUserTurn || isViewing()) return;
 		const res = d.tryMove(from, to);
 		if (!res.legal) { drawBoard(); return; }
 		if (res.ok) {
@@ -394,6 +457,7 @@
 	function renderMoves() {
 		const d = state.drill;
 		const el = $('moveList');
+		updateNav();
 		if (!d || !d.ply) { el.innerHTML = '<span class="muted">Nog geen zetten.</span>'; return; }
 		const sans = d.line.sans.slice(0, d.ply);
 		let html = '';
@@ -748,6 +812,7 @@
 		$('hintBtn').addEventListener('click', () => {
 			const d = state.drill;
 			if (!d || !d.isUserTurn) return;
+			if (isViewing()) { leaveViewing(); drawBoard(); renderMoves(); }
 			// Stap 1: je eigen hinttekst (als die er is). Stap 2: het stuk dat moet bewegen.
 			if (state.hintPly !== d.ply) { state.hintPly = d.ply; state.hintStep = 0; }
 			const text = state.hints[Repertoire.pathKey(d.line.sans, d.ply)];
@@ -776,9 +841,16 @@
 		$('moveList').addEventListener('click', (e) => {
 			const b = e.target.closest('button[data-ply]');
 			if (!b) return;
-			state.selectedPly = Number(b.dataset.ply);
-			renderMoves();
-			renderNote();
+			goToPly(Number(b.dataset.ply) + 1);
+		});
+		$('navStart').addEventListener('click', () => goToPly(0));
+		$('navBack').addEventListener('click', () => goToPly(shownPly() - 1));
+		$('navFwd').addEventListener('click', () => goToPly(shownPly() + 1));
+		$('navEnd').addEventListener('click', () => goToPly(Infinity));
+		$('copyFen').addEventListener('click', () => copyText(shownChess().fen(), 'FEN'));
+		$('copyPgn').addEventListener('click', () => {
+			const pgn = shownChess().pgn() || '';
+			copyText(pgn ? pgn + ' *' : '*', 'PGN');
 		});
 		$('saveNote').addEventListener('click', saveNote);
 		for (const id of ['noteText', 'hintText']) {
@@ -814,8 +886,10 @@
 		});
 
 		document.addEventListener('keydown', (e) => {
-			if (e.target.closest('input, textarea, select')) return;
+			if (e.target.closest && e.target.closest('input, textarea, select')) return;
 			if (e.key === 'h' || e.key === 'H') $('hintBtn').click();
+			const nav = { ArrowLeft: 'navBack', ArrowRight: 'navFwd', Home: 'navStart', End: 'navEnd' }[e.key];
+			if (nav && state.drill) { e.preventDefault(); $(nav).click(); }
 			if (e.key === ' ' && !$('nextBtn').disabled) { e.preventDefault(); $('nextBtn').click(); }
 		});
 	}

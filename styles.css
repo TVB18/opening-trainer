@@ -156,6 +156,8 @@ details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
 
 .deck { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .deck { grid-template-columns: minmax(0, 1fr); } }
+/* Groot scherm: het bord neemt tot 80% van de helft van de breedte, maar blijft binnen de schermhoogte. */
+@media (min-width: 901px) { :root { --board-size: max(min(92vw, 560px), min(calc((50vw - 68px) * 0.8), calc((100vh - 60px) * 0.8))); } }
 .side-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
 /* 4) Bord */
@@ -231,6 +233,13 @@ details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
 }
 .move-list button.active { border-color: var(--neon-cyan); background: rgba(34, 211, 238, 0.12); }
 .move-list button.mine { color: #ecfeff; font-weight: 600; }
+.move-nav { display: flex; gap: 8px; justify-content: center; width: var(--board-size); }
+.move-nav button { min-width: 52px; font-size: 1.05rem; padding: 6px 12px; }
+.move-nav .nav-pos { align-self: center; color: var(--muted); font-size: 0.85rem; min-width: 9em; text-align: center; }
+.move-tools { display: flex; gap: 8px; justify-content: center; align-items: center; width: var(--board-size); }
+.move-tools button { font-size: 0.85rem; padding: 5px 12px; }
+.copy-msg { color: var(--neon-green); font-size: 0.85rem; min-width: 7em; }
+.board.viewing { outline: 2px dashed var(--neon-amber); outline-offset: 3px; }
 
 /* 5) Opdracht en uitleg */
 .line-info { font-size: 0.92rem; line-height: 1.5; margin-bottom: 8px; }

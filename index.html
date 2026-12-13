@@ -100,6 +100,18 @@
 		<section class="card board-card">
 			<div id="board"></div>
 			<div id="moveList" class="move-list" aria-label="Gespeelde zetten"></div>
+			<div class="move-nav" role="group" aria-label="Door de zetten bladeren">
+				<button type="button" id="navStart" title="Beginstelling (Home)">«</button>
+				<button type="button" id="navBack" title="Vorige zet (pijl links)">‹</button>
+				<span id="navPos" class="nav-pos"></span>
+				<button type="button" id="navFwd" title="Volgende zet (pijl rechts)">›</button>
+				<button type="button" id="navEnd" title="Terug naar de huidige stelling (End)">»</button>
+			</div>
+			<div class="move-tools" role="group" aria-label="Stelling kopiëren">
+				<button type="button" id="copyFen" title="Kopieer de stelling op het bord als FEN (voor Lichess of Chess.com: Load FEN)">Kopieer FEN</button>
+				<button type="button" id="copyPgn" title="Kopieer de zetten tot de stelling op het bord als PGN">Kopieer PGN</button>
+				<span id="copyMsg" class="copy-msg" aria-live="polite"></span>
+			</div>
 		</section>
 
 		<div class="side-col">

@@ -64,6 +64,14 @@ paid Chessly courses.
 - **Hint** works in steps: first your own hint text (if the move has one; a
   dot on the button shows that), then the piece to move. **Toon zet** shows
   the move and counts as a mistake. Keys: H = hint, Space = next line.
+- **Browsing back:** the buttons « ‹ › » under the move list (or the arrow
+  keys, Home and End) show earlier positions of the line. Clicking a move in
+  the list does the same. The Waarom card and Stockfish follow the shown move.
+  While you look back the board has a dashed amber border and you cannot
+  move; » or End brings you back to the current position.
+- **Kopieer FEN / Kopieer PGN** copy the position on the board (FEN) or the
+  moves up to it (PGN), also while browsing back. Paste them into Lichess or
+  Chess.com analysis (Load FEN / Paste PGN).
 - Practice set: All, Weakest 5, Missed in last run, or Never practised. When
   nothing matches, all selected lines are used.
 - Lines with `[Gat "ja"]` end at the opponent's move; they are left out unless
