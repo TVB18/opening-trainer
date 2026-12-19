@@ -133,3 +133,17 @@ test('hoofdstuk en transpositie worden ingelezen en blijven bewaard', () => {
 	// Gewone lijnen hebben geen transpositie.
 	assert.equal(R.parsePgn(SAMPLE, 't').lines[0].transpose, false);
 });
+
+test('uitleg en hint bij een gedeelde zet gelden voor alle lijnen met dezelfde zetten ervoor', () => {
+	const game = moves => `[Event "T"]\n[White "Repertoire"]\n[Black "Ik"]\n\n${moves} *\n`;
+	const { lines } = R.parsePgn([
+		game('1. d4 d5 2. c4 e6 3. Nc3 a6 4. Nf3'),
+		game('1. d4 d5 2. c4 e6 3. Nc3 a6 4. cxd5 exd5'),
+		game('1. d4 d5 2. c4 e6 3. Nf3 a6'),
+		game('1. d4 d5 2. Nf3 e6 3. c4 a6 4. Nc3')
+	].join('\n'), 't.pgn');
+	const key = 'd4 d5 c4 e6 Nc3 a6';
+	const out = R.parsePgn(R.toPgn(lines, { [key]: 'Uitleg' }, { [key]: 'Hint' }), 't.pgn').lines;
+	assert.deepStrictEqual(out.map(l => l.comments[5] || ''), ['Uitleg', 'Uitleg', '', '']);
+	assert.deepStrictEqual(out.map(l => l.hints[5] || ''), ['Hint', 'Hint', '', '']);
+});

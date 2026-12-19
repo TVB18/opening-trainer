@@ -93,6 +93,32 @@ Ctrl+Enter saves. **Open notitie in Obsidian** opens the opening's note
 (`obsidian://open?vault=<vault name>&file=<folder>/<Event>`); set the vault
 name under Settings.
 
+## Importing your own variations
+
+Variations you write down in an Obsidian note can be merged into the
+repertoire PGN. The note uses `# Chapter 1: …`, `## Study 2: …`,
+`### Variation 3:` and one line of moves (`1. d4 d5 2. c4 e6 …`) per variation;
+empty variations are skipped.
+
+```powershell
+node tools/import-variations.cjs "<note>.md" "<vault>\Repertoire zwart.pgn" "Queen's Gambit Declined"
+```
+
+This is a dry run; add `--write` to save. Running it again only adds what is
+new. Nothing is saved when a move is illegal or when two lines give a different
+own move in the same position. Reload the PGN in the app before you save a note
+there: the app writes the lines it has in memory.
+
+- `--recalc` also recalculates the percentages of the lines already in that
+  opening, from the Lichess figures in the local cache (`local/`, not in Git).
+  Without figures, the percentage is split evenly.
+- The import only adds and extends lines. If you shorten or change a variation
+  in the note, remove the old line from the PGN yourself.
+
+Notes and hints belong to the sequence of moves. A note on `3...a6` therefore
+shows in every line that starts with the same moves, but not in a line that
+reaches the position through another move order.
+
 ## Stockfish (Waarom)
 
 Below the explanation, the Waarom card shows a Stockfish analysis of the
