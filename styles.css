@@ -173,7 +173,22 @@ details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
 	box-shadow: 0 0 0 2px var(--border), 0 0 26px rgba(34, 211, 238, 0.12);
 	user-select: none;
 	touch-action: none;
+	position: relative;
 }
+/* Eigen pijlen en cirkels (rechtermuisknop), boven de stukken */
+.board .shapes { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 15; pointer-events: none; }
+.shape { --shape: #22c55e; opacity: 0.75; }
+.shape.red { --shape: #ef4444; }
+.shape.blue { --shape: #3b82f6; }
+.shape.yellow { --shape: #facc15; }
+.shape line { stroke: var(--shape); stroke-width: 0.17; stroke-linecap: round; }
+.shape polygon { fill: var(--shape); }
+circle.shape { fill: none; stroke: var(--shape); stroke-width: 0.08; }
+.draw-help { width: var(--board-size); font-size: 0.88rem; }
+.draw-help table { width: 100%; border-collapse: collapse; }
+.draw-help th, .draw-help td { text-align: left; vertical-align: top; padding: 4px 8px 4px 0; }
+.draw-help th { font-weight: 600; width: 38%; }
+.draw-help .dot { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--shape); margin-right: 4px; opacity: 1; }
 .board.theme-neon { --sq-light: #3b4a63; --sq-dark: #1f2a3c; }
 .sq { position: relative; display: flex; align-items: center; justify-content: center; }
 .sq.light { background: var(--sq-light); }

@@ -72,6 +72,11 @@ paid Chessly courses.
 - **Kopieer FEN / Kopieer PGN** copy the position on the board (FEN) or the
   moves up to it (PGN), also while browsing back. Paste them into Lichess or
   Chess.com analysis (Load FEN / Paste PGN).
+- **Arrows and circles** (mouse only, as on Lichess): right-click a square for
+  a circle, hold the right button and drag for an arrow. Green by default;
+  Shift or Ctrl = red, Alt = blue, Shift + Alt = yellow. Draw the same one
+  again to remove it; a left click on the board removes all. They are temporary:
+  they disappear when the position changes and are not saved in the PGN.
 - **Snelheid zetten** (Instellingen) sets how long a piece slides over the
   board: opponent moves and stepping with ‹ ›. Castling moves the rook too, and
   a captured piece stays visible until the attacker arrives. Far left = off.

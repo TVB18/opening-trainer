@@ -5,6 +5,8 @@
 //   schaaksymbolen (♚♛♜♝♞♟) wanneer de set 'unicode' is
 // - zetten met klikken (stuk, dan doelvak) of slepen
 // - markeringen: laatste zet, geselecteerd vak, legale doelen, hint, fout
+// - eigen pijlen en cirkels met de rechtermuisknop (tijdelijk: ze verdwijnen bij
+//   een linkerklik op het bord of zodra de stelling verandert)
 //
 // De app geeft callbacks mee:
 //   canPick(square)        -> mag de speler dit stuk oppakken?
@@ -19,6 +21,24 @@
 	// Gevulde symbolen voor beide kleuren; de kleur komt uit CSS.
 	const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 
+	const SVG_NS = 'http://www.w3.org/2000/svg';
+
+	/** Kleur van een pijl of cirkel volgens de ingedrukte toetsen (zoals op Lichess). */
+	function shapeColor(e) {
+		const red = e.shiftKey || e.ctrlKey, blue = e.altKey;
+		return red && blue ? 'yellow' : red ? 'red' : blue ? 'blue' : 'green';
+	}
+
+	/**
+	 * Voeg een tekening toe; dezelfde nog eens = weg, andere kleur = vervangen.
+	 * shape: { from, to, color }, met from === to voor een cirkel.
+	 */
+	function toggleShape(shapes, shape) {
+		const old = shapes.find(s => s.from === shape.from && s.to === shape.to);
+		const rest = shapes.filter(s => s !== old);
+		return old && old.color === shape.color ? rest : rest.concat(shape);
+	}
+
 	class Board {
 		constructor(el, callbacks) {
 			this.el = el;
@@ -29,6 +49,8 @@
 			this.marks = {};         // { lastMove: [..], hint: [..], wrong: [..], good: [..], reveal: [..] }
 			this.selected = null;
 			this.drag = null;
+			this.shapes = [];        // eigen pijlen en cirkels: [{ from, to, color }]
+			this.drawing = null;     // pijl die nu getekend wordt
 			this.squares = {};
 			this.build();
 		}
@@ -44,9 +66,16 @@
 				sq.className = 'sq';
 				this.el.appendChild(sq);
 			}
+			this.overlay = document.createElementNS(SVG_NS, 'svg');
+			this.overlay.setAttribute('viewBox', '0 0 8 8');
+			this.overlay.setAttribute('class', 'shapes');
+			this.overlay.setAttribute('aria-hidden', 'true');
+			this.el.appendChild(this.overlay);
+			this.el.addEventListener('contextmenu', e => e.preventDefault()); // rechtermuisknop = tekenen
 			this.el.addEventListener('pointerdown', e => this.onDown(e));
 			window.addEventListener('pointermove', e => this.onDragMove(e));
 			window.addEventListener('pointerup', e => this.onUp(e));
+			window.addEventListener('pointercancel', () => { if (this.drawing) { this.drawing = null; this.renderShapes(); } });
 		}
 
 		/** Vaknaam voor positie i in het grid, afhankelijk van de oriëntatie. */
@@ -64,6 +93,10 @@
 		setPosition(chessBoard) {
 			const pos = {};
 			chessBoard.forEach((row, r) => row.forEach((p, c) => { if (p) pos[FILES[c] + (8 - r)] = p; }));
+			// Andere stelling: de tekeningen horen er niet meer bij.
+			const id = Object.keys(pos).sort().map(sq => sq + pos[sq].color + pos[sq].type).join(' ');
+			if (id !== this.positionId) { this.shapes = []; this.drawing = null; }
+			this.positionId = id;
 			this.position = pos;
 		}
 
@@ -84,7 +117,7 @@
 		render() {
 			const targets = this.selected ? new Set(this.cb.targets(this.selected)) : new Set();
 			const has = (key, sq) => (this.marks[key] || []).includes(sq);
-			Array.from(this.el.children).forEach((div, i) => {
+			Array.from(this.el.children).slice(0, 64).forEach((div, i) => {
 				const sq = this.squareAt(i);
 				const file = FILES.indexOf(sq[0]), rank = Number(sq[1]);
 				const light = (file + rank) % 2 === 0;  // a1 (0+1) is donker, h1 (7+1) licht
@@ -105,6 +138,39 @@
 					(showRank ? `<span class="coord rank">${sq[1]}</span>` : '') +
 					(showFile ? `<span class="coord file">${sq[0]}</span>` : '');
 			});
+			this.renderShapes();
+		}
+
+		// --------------------------------------------------------------
+		// Eigen pijlen en cirkels
+		// --------------------------------------------------------------
+		/** Midden van een vak in de tekenlaag (0..8, linksboven = 0,0). */
+		center(sq) {
+			const x = FILES.indexOf(sq[0]), y = Number(sq[1]) - 1;
+			return this.orientation === 'w' ? [x + 0.5, 7.5 - y] : [7.5 - x, y + 0.5];
+		}
+
+		renderShapes() {
+			const all = this.drawing ? this.shapes.concat(this.drawing) : this.shapes;
+			this.overlay.innerHTML = all.map(s => {
+				const [x1, y1] = this.center(s.from);
+				if (s.from === s.to) return `<circle class="shape ${s.color}" cx="${x1}" cy="${y1}" r="0.44"/>`;
+				const [x2, y2] = this.center(s.to);
+				const len = Math.hypot(x2 - x1, y2 - y1), dx = (x2 - x1) / len, dy = (y2 - y1) / len;
+				// Schacht tot aan de pijlpunt; de punt eindigt net voorbij het midden van het vak.
+				const tx = x2 + dx * 0.1, ty = y2 + dy * 0.1;
+				const bx = tx - dx * 0.42, by = ty - dy * 0.42;
+				const p = [[tx, ty], [bx - dy * 0.24, by + dx * 0.24], [bx + dy * 0.24, by - dx * 0.24]];
+				return `<g class="shape ${s.color}"><line x1="${x1 + dx * 0.15}" y1="${y1 + dy * 0.15}" x2="${bx}" y2="${by}"/>` +
+					`<polygon points="${p.map(q => q.map(n => n.toFixed(3)).join(',')).join(' ')}"/></g>`;
+			}).join('');
+		}
+
+		clearShapes() {
+			if (!this.shapes.length && !this.drawing) return;
+			this.shapes = [];
+			this.drawing = null;
+			this.renderShapes();
 		}
 
 		// --------------------------------------------------------------
@@ -119,6 +185,15 @@
 		onDown(e) {
 			const sq = this.squareFromEvent(e);
 			if (!sq) return;
+			if (e.button === 2) { // rechts: pijl of cirkel beginnen
+				if (this.drag) return;
+				e.preventDefault();
+				this.drawing = { from: sq, to: sq, color: shapeColor(e) };
+				this.renderShapes();
+				return;
+			}
+			if (e.button) return; // middelste knop e.d.: niets doen
+			this.clearShapes();
 			// Tweede klik op een doelvak = zet uitvoeren
 			if (this.selected && sq !== this.selected && this.cb.targets(this.selected).includes(sq)) {
 				const from = this.selected;
@@ -157,6 +232,11 @@
 		}
 
 		onDragMove(e) {
+			if (this.drawing) {
+				const to = this.squareFromEvent(e);
+				if (to !== this.drawing.to) { this.drawing.to = to || this.drawing.from; this.renderShapes(); }
+				return;
+			}
 			if (!this.drag) return;
 			if (Math.abs(e.clientX - this.drag.x0) + Math.abs(e.clientY - this.drag.y0) > 4) {
 				if (!this.drag.moved) { this.drag.moved = true; this.render(); }
@@ -165,6 +245,13 @@
 		}
 
 		onUp(e) {
+			if (this.drawing) {
+				const { from, color } = this.drawing, to = this.squareFromEvent(e);
+				this.drawing = null;
+				if (to) this.shapes = toggleShape(this.shapes, { from, to, color }); // naast het bord = annuleren
+				this.renderShapes();
+				return;
+			}
 			if (!this.drag) return;
 			const { from, ghost, moved } = this.drag;
 			ghost.remove();
@@ -231,5 +318,7 @@
 		}
 	}
 
+	Board.toggleShape = toggleShape;
+	Board.shapeColor = shapeColor;
 	root.Board = Board;
 })(typeof self !== 'undefined' ? self : this);
