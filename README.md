@@ -37,6 +37,9 @@ A comment after a move (`{ ... }`) is the explanation of that move. A hint
 for one of your moves goes in the same comment as `[%hint ...]`, for example
 `5. Nf3 { [%hint The pawn on e5 hangs.] Develops and attacks e5. }`. Most
 chess programs hide `[%...]` commands, so the PGN stays readable.
+Arrows and marked squares use the ChessBase/Lichess notation in that comment:
+`[%cal Gg1f3,Rd1h5]` (arrows) and `[%csl Ye5]` (squares), with G, R, Y or B for
+green, red, yellow or blue.
 
 Two ways to load the files:
 
@@ -45,8 +48,8 @@ Two ways to load the files:
   folder itself when there is no `Assets`) and writes explanations back into
   those files. The folder is remembered; on a later visit the browser asks for
   permission again with one click (**Opnieuw verbinden**).
-- **Open PGN-bestanden**: read-only. Explanations and hints are kept in the
-  browser (`opening-trainer-notes`, `opening-trainer-hints`) until you use
+- **Open PGN-bestanden**: read-only. Explanations, hints and drawings are kept in
+  the browser (`opening-trainer-notes`, `-hints`, `-shapes`) until you use
   **Download PGN**.
 
 The PGN files are ignored by git (`.gitignore`), because the moves come from
@@ -75,8 +78,8 @@ paid Chessly courses.
 - **Arrows and circles** (mouse only, as on Lichess): right-click a square for
   a circle, hold the right button and drag for an arrow. Green by default;
   Shift or Ctrl = red, Alt = blue, Shift + Alt = yellow. Draw the same one
-  again to remove it; a left click on the board removes all. They are temporary:
-  they disappear when the position changes and are not saved in the PGN.
+  again to remove it; a left click on the board clears all. Without saving
+  they disappear when the position changes; see below for keeping them.
 - **Snelheid zetten** (Instellingen) sets how long a piece slides over the
   board: opponent moves and stepping with ‹ ›. Castling moves the rook too, and
   a captured piece stays visible until the attacker arrives. Far left = off.
@@ -97,6 +100,19 @@ in every line. Moves with a hint have an amber line in the move list.
 Ctrl+Enter saves. **Open notitie in Obsidian** opens the opening's note
 (`obsidian://open?vault=<vault name>&file=<folder>/<Event>`); set the vault
 name under Settings.
+
+### Saving arrows and circles
+
+Draw on the board and click **Opslaan**: the drawing is stored with the move
+that led to the position on the board, and appears there from then on. A saved
+drawing follows the same rule as explanations: every line with the same moves
+up to there gets it. Such moves have a green ↗ in the move list.
+
+- When it is your turn in a drill, a saved drawing stays hidden because it could
+  give away your move. **Toon** shows it anyway; looking back shows it too.
+- A left click on the board only hides a saved drawing. To delete it, click
+  **Wissen** and then **Opslaan**.
+- **Kopieer PGN** copies moves only; **Download PGN** includes the drawings.
 
 ## Importing your own variations
 
@@ -120,7 +136,7 @@ there: the app writes the lines it has in memory.
 - The import only adds and extends lines. If you shorten or change a variation
   in the note, remove the old line from the PGN yourself.
 
-Notes and hints belong to the sequence of moves. A note on `3...a6` therefore
+Notes, hints and drawings belong to the sequence of moves. A note on `3...a6` therefore
 shows in every line that starts with the same moves, but not in a line that
 reaches the position through another move order.
 

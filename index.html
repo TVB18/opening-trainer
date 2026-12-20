@@ -126,9 +126,11 @@
 						<span class="shape blue dot"></span>blauw: houd Alt ingedrukt<br>
 						<span class="shape yellow dot"></span>geel: houd Shift en Alt ingedrukt</td></tr>
 					<tr><th>Eén tekening wissen</th><td>Teken ze nog eens in dezelfde kleur</td></tr>
-					<tr><th>Alles wissen</th><td>Klik links op het bord</td></tr>
+					<tr><th>Alles weghalen</th><td>Klik links op het bord. Een bewaarde tekening wordt dan alleen verborgen.</td></tr>
+					<tr><th>Bewaren</th><td>Klik op <b>Opslaan</b> in de kaart Waarom. De tekening hoort dan bij de laatste zet op het bord.</td></tr>
+					<tr><th>Uit je repertoire wissen</th><td>Klik in de kaart Waarom op <b>Wissen</b> en daarna op <b>Opslaan</b></td></tr>
 				</table>
-				<p class="muted small-text">Tekeningen zijn tijdelijk: ze verdwijnen zodra de stelling verandert en worden niet bewaard. Tekenen kan alleen met een muis.</p>
+				<p class="muted small-text">Zonder opslaan verdwijnt een tekening zodra de stelling verandert. Is het jouw beurt in een training, dan blijft een bewaarde tekening verborgen, zodat ze je zet niet verraadt. Tekenen kan alleen met een muis.</p>
 			</details>
 		</section>
 
@@ -160,6 +162,11 @@
 				<div id="hintField" hidden>
 					<label class="field" for="hintText">Hint (vóór je de zet speelt)</label>
 					<textarea id="hintText" rows="2" placeholder="Bv. De pion op e5 hangt." disabled></textarea>
+				</div>
+				<div id="shapeRow" class="row wrap shape-row" hidden>
+					<span id="shapeInfo" class="small-text"></span>
+					<button id="showShapes" type="button" class="small" hidden>Toon</button>
+					<button id="clearShapes" type="button" class="small" hidden>Wissen</button>
 				</div>
 				<div class="row wrap">
 					<button id="saveNote" type="button" disabled>Opslaan</button>

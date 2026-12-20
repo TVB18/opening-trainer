@@ -5,13 +5,14 @@
 //   schaaksymbolen (♚♛♜♝♞♟) wanneer de set 'unicode' is
 // - zetten met klikken (stuk, dan doelvak) of slepen
 // - markeringen: laatste zet, geselecteerd vak, legale doelen, hint, fout
-// - eigen pijlen en cirkels met de rechtermuisknop (tijdelijk: ze verdwijnen bij
-//   een linkerklik op het bord of zodra de stelling verandert)
+// - eigen pijlen en cirkels met de rechtermuisknop; ze verdwijnen bij een linkerklik
+//   op het bord of zodra de stelling verandert (bewaren doet de app, zie setShapes)
 //
 // De app geeft callbacks mee:
 //   canPick(square)        -> mag de speler dit stuk oppakken?
 //   targets(square)        -> lijst met legale doelvakken
 //   onMove(from, to)       -> de speler heeft een zet gedaan
+//   onShapes(cleared)      -> de speler heeft getekend (false) of alles weggeklikt (true)
 //
 // animateMove(move, ms) laat een zet na render() over het bord glijden
 // (rokade: ook de toren; geslagen stuk verdwijnt pas als de zet aankomt).
@@ -166,11 +167,19 @@
 			}).join('');
 		}
 
+		/** Bewaarde tekeningen tonen (vervangt wat er staat). */
+		setShapes(shapes) {
+			this.shapes = shapes.slice();
+			this.drawing = null;
+			this.renderShapes();
+		}
+
 		clearShapes() {
 			if (!this.shapes.length && !this.drawing) return;
 			this.shapes = [];
 			this.drawing = null;
 			this.renderShapes();
+			if (this.cb.onShapes) this.cb.onShapes(true);
 		}
 
 		// --------------------------------------------------------------
@@ -250,6 +259,7 @@
 				this.drawing = null;
 				if (to) this.shapes = toggleShape(this.shapes, { from, to, color }); // naast het bord = annuleren
 				this.renderShapes();
+				if (to && this.cb.onShapes) this.cb.onShapes(false);
 				return;
 			}
 			if (!this.drag) return;

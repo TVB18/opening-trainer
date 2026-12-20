@@ -10,13 +10,14 @@
 //   opening-trainer-progress   voortgang per lijn en top 10 runs
 //   opening-trainer-notes      uitleg die nog niet in een PGN staat
 //   opening-trainer-hints      hints die nog niet in een PGN staan
-//                              (beide alleen als je met losse PGN-bestanden werkt)
+//   opening-trainer-shapes     pijlen en velden die nog niet in een PGN staan
+//                              (alle drie alleen als je met losse PGN-bestanden werkt)
 
 (function () {
 	'use strict';
 
 	const $ = (id) => document.getElementById(id);
-	const KEYS = { settings: 'opening-trainer-settings', progress: 'opening-trainer-progress', notes: 'opening-trainer-notes', hints: 'opening-trainer-hints', ui: 'opening-trainer-ui' };
+	const KEYS = { settings: 'opening-trainer-settings', progress: 'opening-trainer-progress', notes: 'opening-trainer-notes', hints: 'opening-trainer-hints', shapes: 'opening-trainer-shapes', ui: 'opening-trainer-ui' };
 
 	// ------------------------------------------------------------------
 	// 1) Opslag
@@ -38,6 +39,7 @@
 	let progress = Object.assign(Trainer.emptyProgress(), load(KEYS.progress, {}));
 	let localNotes = load(KEYS.notes, {});
 	let localHints = load(KEYS.hints, {});
+	let localShapes = load(KEYS.shapes, {});
 
 	const saveSettings = () => save(KEYS.settings, settings);
 	const saveProgress = () => save(KEYS.progress, progress);
@@ -51,6 +53,9 @@
 		lines: [],           // alle lijnen uit alle bestanden
 		notes: {},           // pad -> uitleg
 		hints: {},           // pad -> hint (getoond vóór je die zet speelt)
+		shapes: {},          // pad -> pijlen en velden [{ from, to, color }]
+		shapesKey: '',       // pad van de stelling waarvoor de tekeningen geladen zijn
+		shapesHidden: false, // bewaarde tekening bestaat, maar staat nu niet op het bord
 		hintPly: -1,         // zet waarvoor de hint-knop al gebruikt werd
 		hintStep: 0,         // 0 = nog niets, 1 = eigen tekst getoond, 2 = stuk getoond
 		run: null,           // { total, done, mistakes, missed, start, results }
@@ -79,7 +84,11 @@
 			if (!d || !d.isUserTurn || isViewing()) return [];
 			return d.chess.moves({ square: sq, verbose: true }).map(m => m.to);
 		},
-		onMove(from, to) { userMove(from, to); }
+		onMove(from, to) { userMove(from, to); },
+		onShapes(cleared) {
+			if (cleared) state.shapesHidden = savedShapes().length > 0; // linkerklik verbergt, maar wist niets uit het repertoire
+			renderShapeRow();
+		}
 	});
 
 	function drawBoard() {
@@ -94,9 +103,51 @@
 		}
 		board.setOrientation(state.drill ? state.drill.userColor : (settings.side === 'b' ? 'b' : 'w'));
 		board.setPosition(chess.board());
+		syncShapes();
 		board.setMarks(marks);
 		board.render();
 		$('board').classList.toggle('viewing', isViewing());
+	}
+
+	// ------------------------------------------------------------------
+	// Bewaarde pijlen en velden
+	// ------------------------------------------------------------------
+	/** Pad van de stelling op het bord ('' = beginstelling). */
+	function shownKey() {
+		return shownPly() ? Repertoire.pathKey(state.drill.line.sans, shownPly() - 1) : '';
+	}
+	function savedShapes() { return (state.shapesKey && state.shapes[state.shapesKey]) || []; }
+	/** Wacht de trainer op jouw zet? Dan zou een tekening het antwoord kunnen verraden. */
+	function awaitingMove() { return !!state.drill && state.drill.isUserTurn && !isViewing(); }
+	/** Andere stelling op het bord: de bewaarde tekening van die zet laden. */
+	function syncShapes() {
+		const key = shownKey();
+		if (key === state.shapesKey) return;
+		state.shapesKey = key;
+		const saved = savedShapes();
+		state.shapesHidden = saved.length > 0 && awaitingMove();
+		board.setShapes(state.shapesHidden ? [] : saved);
+		renderShapeRow();
+	}
+	/** Wat er bewaard wordt als je nu opslaat. */
+	function currentShapes() {
+		return state.shapesHidden ? Repertoire.mergeShapes(savedShapes(), board.shapes) : board.shapes;
+	}
+	function shapesChanged() {
+		return Repertoire.shapeTags(currentShapes()) !== Repertoire.shapeTags(savedShapes());
+	}
+	function renderShapeRow() {
+		const on = !!state.drill && !!state.shapesKey;
+		$('shapeRow').hidden = !on;
+		if (!on) return;
+		const list = currentShapes(), changed = shapesChanged();
+		const arrows = list.filter(s => s.from !== s.to).length, squares = list.length - arrows;
+		const parts = [arrows ? `${arrows} ${arrows === 1 ? 'pijl' : 'pijlen'}` : '', squares ? `${squares} ${squares === 1 ? 'veld' : 'velden'}` : ''].filter(Boolean);
+		$('shapeInfo').textContent = 'Tekening: ' + (parts.join(', ') || (changed ? 'gewist' : 'geen (teken met de rechtermuisknop)')) +
+			(state.shapesHidden ? (awaitingMove() ? ' · verborgen tot je je zet speelt' : ' · verborgen') : '') +
+			(changed ? ' · nog niet opgeslagen' : '');
+		$('showShapes').hidden = !state.shapesHidden;
+		$('clearShapes').hidden = state.shapesHidden || !list.length;
 	}
 
 	// Terugbladeren door de gespeelde zetten
@@ -175,7 +226,8 @@
 		state.lines = parsed.flatMap(f => f.lines);
 		state.notes = Repertoire.collectNotes(state.lines);
 		state.hints = Repertoire.collectHints(state.lines);
-		if (source === 'files') { Object.assign(state.notes, localNotes); Object.assign(state.hints, localHints); }
+		state.shapes = Repertoire.collectShapes(state.lines);
+		if (source === 'files') { Object.assign(state.notes, localNotes); Object.assign(state.hints, localHints); Object.assign(state.shapes, localShapes); }
 		state.source = source;
 
 		const white = state.lines.filter(l => l.side === 'w').length;
@@ -476,12 +528,14 @@
 			if (i % 2 === 0) html += `<span class="no">${i / 2 + 1}.</span>`;
 			const key = Repertoire.pathKey(d.line.sans, i);
 			const mine = (i % 2 === 0) === (d.userColor === 'w');
-			const cls = [state.notes[key] ? 'has-note' : '', state.hints[key] ? 'has-hint' : '', i === state.selectedPly ? 'active' : '', mine ? 'mine' : ''].join(' ');
-			const title = (state.notes[key] ? 'Heeft uitleg' : 'Nog geen uitleg') + (state.hints[key] ? ' · heeft een hint' : '');
+			const cls = [state.notes[key] ? 'has-note' : '', state.hints[key] ? 'has-hint' : '', hasShapes(key) ? 'has-shapes' : '', i === state.selectedPly ? 'active' : '', mine ? 'mine' : ''].join(' ');
+			const title = (state.notes[key] ? 'Heeft uitleg' : 'Nog geen uitleg') + (state.hints[key] ? ' · heeft een hint' : '') + (hasShapes(key) ? ' · heeft een tekening' : '');
 			html += `<button type="button" class="${cls}" data-ply="${i}" title="${title}">${escapeHtml(san)}</button>`;
 		});
 		el.innerHTML = html;
 	}
+
+	function hasShapes(key) { return !!(state.shapes[key] && state.shapes[key].length); }
 
 	function renderNote() {
 		const d = state.drill;
@@ -639,12 +693,20 @@
 		const withHint = !$('hintText').disabled;
 		const hint = $('hintText').value.trim();
 		if (withHint) { if (hint) state.hints[key] = hint; else delete state.hints[key]; }
+		// Alleen als het bord de stelling na deze zet toont, en er iets aan de tekening veranderd is.
+		const withShapes = key === state.shapesKey && shapesChanged();
+		if (withShapes) {
+			const shapes = currentShapes().slice();
+			state.shapes[key] = shapes;
+			state.shapesHidden = false;
+			board.setShapes(shapes);
+		}
 
 		if (state.source === 'vault') {
 			// Alleen bestanden herschrijven met een lijn die door deze zet gaat.
 			const changed = state.files.filter(f => f.lines.some(l => (l.sans.join(' ') + ' ').startsWith(key + ' ')));
 			try {
-				for (const f of changed) await Vault.writePgn(f.name, Repertoire.toPgn(f.lines, state.notes, state.hints));
+				for (const f of changed) await Vault.writePgn(f.name, Repertoire.toPgn(f.lines, state.notes, state.hints, state.shapes));
 				$('noteStatus').textContent = `Opgeslagen in ${changed.map(f => f.name).join(', ')}.`;
 			} catch (e) {
 				$('noteStatus').textContent = 'Opslaan in de Obsidian-map is mislukt: ' + e.message + ' Klik op "Opnieuw verbinden" en probeer opnieuw.';
@@ -656,15 +718,17 @@
 				if (hint) localHints[key] = hint; else delete localHints[key];
 				save(KEYS.hints, localHints);
 			}
+			if (withShapes) { localShapes[key] = state.shapes[key]; save(KEYS.shapes, localShapes); }
 			$('noteStatus').textContent = 'Opgeslagen in deze browser. Gebruik "Download PGN" of koppel de Obsidian-map om het in je PGN te zetten.';
 		}
 		renderMoves();
+		renderShapeRow();
 		updateButtons();
 	}
 
 	function downloadPgns() {
 		for (const f of state.files) {
-			const blob = new Blob([Repertoire.toPgn(f.lines, state.notes, state.hints)], { type: 'application/x-chess-pgn' });
+			const blob = new Blob([Repertoire.toPgn(f.lines, state.notes, state.hints, state.shapes)], { type: 'application/x-chess-pgn' });
 			const a = document.createElement('a');
 			a.href = URL.createObjectURL(blob);
 			a.download = f.name;
@@ -826,7 +890,7 @@
 		$('hintBtn').addEventListener('click', () => {
 			const d = state.drill;
 			if (!d || !d.isUserTurn) return;
-			if (isViewing()) { leaveViewing(); drawBoard(); renderMoves(); }
+			if (isViewing()) goToPly(Infinity);
 			// Stap 1: je eigen hinttekst (als die er is). Stap 2: het stuk dat moet bewegen.
 			if (state.hintPly !== d.ply) { state.hintPly = d.ply; state.hintStep = 0; }
 			const text = state.hints[Repertoire.pathKey(d.line.sans, d.ply)];
@@ -867,6 +931,13 @@
 			copyText(pgn ? pgn + ' *' : '*', 'PGN');
 		});
 		$('saveNote').addEventListener('click', saveNote);
+		$('showShapes').addEventListener('click', () => {
+			const all = currentShapes();
+			state.shapesHidden = false;
+			board.setShapes(all);
+			renderShapeRow();
+		});
+		$('clearShapes').addEventListener('click', () => { board.setShapes([]); renderShapeRow(); });
 		for (const id of ['noteText', 'hintText']) {
 			$(id).addEventListener('keydown', (e) => {
 				if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveNote(); }

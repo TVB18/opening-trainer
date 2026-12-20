@@ -12,6 +12,8 @@
 // Commentaar ({ ... }) na een zet is de uitleg ("waarom") bij die zet.
 // Een hint staat in hetzelfde commentaar als [%hint ...]: de tekst die je te
 // zien krijgt vóór je die zet moet spelen, bv. { [%hint De pion op e5 hangt.] Uitleg }.
+// Pijlen en gemarkeerde velden staan daar ook, in de notatie van ChessBase en Lichess:
+// [%cal Gg1f3,Rd1h5] = pijlen, [%csl Ye5] = velden (G groen, R rood, Y geel, B blauw).
 // Dezelfde zet komt vaak in meerdere lijnen voor (gedeeld begin). Daarom
 // bewaren we uitleg per POSITIE IN DE BOOM: de sleutel is de zetreeks tot en
 // met die zet, bv. "e4 c6 d4 d5". Bij het wegschrijven krijgt elke lijn die
@@ -35,6 +37,23 @@
 	/** Een hint in een commentaar: [%hint tekst] */
 	const HINT_RE = /\[%hint\s+([^\]]*)\]/g;
 
+	/** Pijlen en velden; een lijst met iets onbekends erin blijft gewoon tekst (en gaat zo niet verloren). */
+	const SHAPE_RE = /\[%(?:cal\s+([GRYB][a-h][1-8][a-h][1-8](?:\s*,\s*[GRYB][a-h][1-8][a-h][1-8])*)|csl\s+([GRYB][a-h][1-8](?:\s*,\s*[GRYB][a-h][1-8])*))\s*\]/g;
+	const COLORS = { G: 'green', R: 'red', Y: 'yellow', B: 'blue' };
+
+	/** Tekeningen samenvoegen: zelfde pijl of veld in b vervangt die in a. */
+	function mergeShapes(a, b) {
+		return a.filter(s => !b.some(t => t.from === s.from && t.to === s.to)).concat(b);
+	}
+
+	/** [{ from, to, color }] -> "[%cal Gg1f3] [%csl Re5]" ('' als er niets getekend is) */
+	function shapeTags(shapes) {
+		const letter = s => s.color[0].toUpperCase();
+		const arrows = (shapes || []).filter(s => s.from !== s.to).map(s => letter(s) + s.from + s.to);
+		const squares = (shapes || []).filter(s => s.from === s.to).map(s => letter(s) + s.from);
+		return [arrows.length ? `[%cal ${arrows.join(',')}]` : '', squares.length ? `[%csl ${squares.join(',')}]` : ''].filter(Boolean).join(' ');
+	}
+
 	/** Sleutel van een positie in de boom: de zetten tot en met index i. */
 	function pathKey(sans, i) {
 		return sans.slice(0, i + 1).join(' ');
@@ -51,6 +70,7 @@
 	function splitGames(text) {
 		const games = [];
 		const lines = text.replace(/\r\n?/g, '\n').split('\n');
+		const isTag = line => /^\[\w.*\]$/.test(line); // niet [%cal ...] op een eigen regel
 		let headers = [];
 		let moves = [];
 		let inMoves = false;
@@ -64,9 +84,9 @@
 
 		for (const raw of lines) {
 			const line = raw.trim();
-			if (line.startsWith('[') && line.endsWith(']') && !inMoves) {
+			if (isTag(line) && !inMoves) {
 				headers.push(line);
-			} else if (line.startsWith('[') && line.endsWith(']') && inMoves) {
+			} else if (isTag(line) && inMoves) {
 				// nieuwe partij begint zonder lege lijn ertussen
 				flush();
 				headers.push(line);
@@ -146,13 +166,19 @@
 				sans.push(mv.san);
 			}
 
-			// Hints uit het commentaar halen; de rest is de uitleg.
+			// Hints en tekeningen uit het commentaar halen; de rest is de uitleg.
 			const hints = {};
+			const shapes = {};
 			const comments = {};
 			for (const [idx, text] of Object.entries(parsed.comments)) {
 				const rest = text.replace(HINT_RE, (_, h) => {
 					const t = h.replace(/\s+/g, ' ').trim();
 					if (t) hints[idx] = hints[idx] ? hints[idx] + ' ' + t : t;
+					return ' ';
+				}).replace(SHAPE_RE, (_, arrows, squares) => {
+					const list = (arrows || squares).split(',').map(c => c.trim())
+						.map(c => ({ from: c.slice(1, 3), to: c.slice(3) || c.slice(1, 3), color: COLORS[c[0]] }));
+					shapes[idx] = mergeShapes(shapes[idx] || [], list);
 					return ' ';
 				}).replace(/\s+/g, ' ').trim();
 				if (rest) comments[idx] = rest;
@@ -175,7 +201,8 @@
 				transposeMove: tag('TranspositieZet') || '',
 				sans,
 				comments,
-				hints
+				hints,
+				shapes
 			});
 		});
 		return { lines, errors };
@@ -192,6 +219,19 @@
 	/** Zelfde voor de hints: pad -> hinttekst. */
 	function collectHints(lines) {
 		return collectByPath(lines, 'hints');
+	}
+
+	/** Zelfde voor pijlen en velden: pad -> [{ from, to, color }]. */
+	function collectShapes(lines) {
+		const out = {};
+		for (const line of lines) {
+			for (const [idx, list] of Object.entries(line.shapes || {})) {
+				const i = Number(idx);
+				const key = i < 0 ? '' : pathKey(line.sans, i);
+				out[key] = mergeShapes(list, out[key] || []);
+			}
+		}
+		return out;
 	}
 
 	function collectByPath(lines, field) {
@@ -223,12 +263,12 @@
 		return String(text).replace(/[{}[\]]/g, '').replace(/\s+/g, ' ').trim();
 	}
 
-	/** Eén lijn als PGN-tekst, met de uitleg uit de notes-map en de hints. */
-	function lineToPgn(line, notes, hints = {}) {
+	/** Eén lijn als PGN-tekst, met de uitleg uit de notes-map, de hints en de tekeningen. */
+	function lineToPgn(line, notes, hints = {}, shapes = {}) {
 		const head = line.headers.map(([k, v]) => `[${k} "${escapeTag(v)}"]`).join('\n');
 		const parts = [];
-		const pre = notes[''];
-		if (pre) parts.push(`{ ${cleanComment(pre)} }`);
+		const pre = [shapeTags(shapes['']), cleanComment(notes[''] || '')].filter(Boolean).join(' ');
+		if (pre) parts.push(`{ ${pre} }`);
 		let afterComment = false;
 		line.sans.forEach((san, i) => {
 			const moveNo = Math.floor(i / 2) + 1;
@@ -237,7 +277,7 @@
 			const key = pathKey(line.sans, i);
 			const hint = hints[key] ? cleanHint(hints[key]) : '';
 			const note = notes[key] ? cleanComment(notes[key]) : '';
-			const comment = [hint ? `[%hint ${hint}]` : '', note].filter(Boolean).join(' ');
+			const comment = [hint ? `[%hint ${hint}]` : '', shapeTags(shapes[key]), note].filter(Boolean).join(' ');
 			afterComment = !!comment;
 			if (comment) parts.push(`{ ${comment} }`);
 		});
@@ -246,9 +286,9 @@
 	}
 
 	/** Alle lijnen van één bestand terug als PGN-tekst. */
-	function toPgn(lines, notes, hints) {
-		return lines.map(l => lineToPgn(l, notes, hints)).join('\n');
+	function toPgn(lines, notes, hints, shapes) {
+		return lines.map(l => lineToPgn(l, notes, hints, shapes)).join('\n');
 	}
 
-	return { parsePgn, collectNotes, collectHints, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
+	return { parsePgn, collectNotes, collectHints, collectShapes, mergeShapes, shapeTags, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
 });

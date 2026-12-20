@@ -147,3 +147,30 @@ test('uitleg en hint bij een gedeelde zet gelden voor alle lijnen met dezelfde z
 	assert.deepStrictEqual(out.map(l => l.comments[5] || ''), ['Uitleg', 'Uitleg', '', '']);
 	assert.deepStrictEqual(out.map(l => l.hints[5] || ''), ['Hint', 'Hint', '', '']);
 });
+
+test('pijlen en velden worden gelezen, bewaard en niet als uitleg getoond', () => {
+	const pgn = '[Event "X"]\n[White "Ik"]\n\n1. e4 { [%hint Centrum] [%cal Ge2e4, Rd1h5][%csl Ye5] Mijn uitleg } e5\n2. Nf3 {\n[%cal Bf3e5]\n} *\n';
+	const { lines, errors } = R.parsePgn(pgn, 't.pgn');
+	assert.deepEqual(errors, []);
+	assert.equal(lines.length, 1, 'een pijlregel is geen nieuwe partij');
+	const read = ls => [R.collectNotes(ls), R.collectHints(ls), R.collectShapes(ls)];
+	const [notes, hints, shapes] = read(lines);
+	assert.deepEqual(notes, { e4: 'Mijn uitleg' });
+	assert.deepEqual(hints, { e4: 'Centrum' });
+	assert.deepEqual(shapes, {
+		'e4': [{ from: 'e2', to: 'e4', color: 'green' }, { from: 'd1', to: 'h5', color: 'red' }, { from: 'e5', to: 'e5', color: 'yellow' }],
+		'e4 e5 Nf3': [{ from: 'f3', to: 'e5', color: 'blue' }]
+	});
+	const out = R.toPgn(lines, notes, hints, shapes);
+	assert.match(out, /\{ \[%hint Centrum\] \[%cal Ge2e4,Rd1h5\] \[%csl Ye5\] Mijn uitleg \} 1\.\.\. e5/);
+	assert.deepEqual(read(R.parsePgn(out, 't.pgn').lines), [notes, hints, shapes]);
+});
+
+test('een tekening geldt voor alle lijnen met dezelfde zetten; onbekende codes blijven staan', () => {
+	const { lines } = R.parsePgn('[Event "X"]\n\n1. e4 { [%csl Ge4] } e5 *\n\n[Event "X"]\n\n1. e4 { [%csl Re4,Gd4] [%cal Xe2e4] } c5 *\n', 't.pgn');
+	const shapes = R.collectShapes(lines);
+	assert.equal(R.shapeTags(shapes.e4), '[%csl Gd4,Ge4]', 'zelfde veld: de eerste lijn telt');
+	assert.equal(R.collectNotes(lines).e4, '[%cal Xe2e4]');
+	assert.equal((R.toPgn(lines, {}, {}, shapes).match(/\[%csl Gd4,Ge4\]/g) || []).length, 2);
+	assert.ok(!R.toPgn(lines, {}, {}, { e4: [] }).includes('%'), 'lege tekening schrijft niets');
+});

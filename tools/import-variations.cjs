@@ -8,7 +8,7 @@
 // Met --recalc krijgen ook de bestaande lijnen van deze opening een nieuw percentage.
 // Lege varianten worden overgeslagen; opnieuw draaien voegt alleen toe wat nieuw is.
 // - Kortere lijnen die volledig in een nieuwe variant zitten, worden vervangen.
-// - Uitleg en hints hangen aan het pad van zetten en komen dus ook in de nieuwe lijnen.
+// - Uitleg, hints en pijlen hangen aan het pad van zetten en komen dus ook in de nieuwe lijnen.
 // - Frequentie: Lichess-cijfers uit local/crawl/cache.json waar die er zijn, anders gelijk verdeeld.
 // - Schrijft niets bij een illegale zet of bij twee verschillende eigen antwoorden in één stelling.
 const fs = require('fs');
@@ -56,7 +56,7 @@ fs.readFileSync(mdFile, 'utf8').split(/\r?\n/).forEach((raw, i) => {
 const text = fs.readFileSync(pgnFile, 'utf8');
 const parsed = R.parsePgn(text, path.basename(pgnFile));
 problems.push(...parsed.errors);
-const notes = R.collectNotes(parsed.lines), hints = R.collectHints(parsed.lines);
+const notes = R.collectNotes(parsed.lines), hints = R.collectHints(parsed.lines), shapes = R.collectShapes(parsed.lines);
 const own = parsed.lines.filter(l => l.event === event);
 if (!own.length) { console.error(`Geen lijnen met Event "${event}" in ${pgnFile}`); process.exit(1); }
 const side = own[0].side;
@@ -143,10 +143,11 @@ const firstOwn = parsed.lines.indexOf(own[0]);
 const others = parsed.lines.filter(l => l.event !== event);
 const before = parsed.lines.slice(0, firstOwn).filter(l => l.event !== event).length;
 const result = others.slice(0, before).concat(mine, others.slice(before));
-const out = R.toPgn(result, notes, hints);
+const out = R.toPgn(result, notes, hints, shapes);
 const check = R.parsePgn(out, 'controle');
-const n2 = R.collectNotes(check.lines), h2 = R.collectHints(check.lines);
-const lost = Object.keys(notes).filter(k => n2[k] !== notes[k]).concat(Object.keys(hints).filter(k => h2[k] !== hints[k]));
+const n2 = R.collectNotes(check.lines), h2 = R.collectHints(check.lines), s2 = R.collectShapes(check.lines);
+const lost = Object.keys(notes).filter(k => n2[k] !== notes[k]).concat(Object.keys(hints).filter(k => h2[k] !== hints[k]))
+	.concat(Object.keys(shapes).filter(k => R.shapeTags(s2[k]) !== R.shapeTags(shapes[k])));
 if (check.errors.length || lost.length || check.lines.length !== result.length) { console.error('Controle mislukt, niets opgeslagen', check.errors, lost); process.exit(1); }
 fs.writeFileSync(pgnFile, text.includes('\r\n') ? out.replace(/\r?\n/g, '\r\n') : out);
-console.log(`Opgeslagen: ${check.lines.length} lijnen in ${path.basename(pgnFile)}; alle ${Object.keys(notes).length} notities en ${Object.keys(hints).length} hints behouden.`);
+console.log(`Opgeslagen: ${check.lines.length} lijnen in ${path.basename(pgnFile)}; alle ${Object.keys(notes).length} notities, ${Object.keys(hints).length} hints en ${Object.keys(shapes).length} tekeningen behouden.`);
