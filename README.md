@@ -101,6 +101,16 @@ Ctrl+Enter saves. **Open notitie in Obsidian** opens the opening's note
 (`obsidian://open?vault=<vault name>&file=<folder>/<Event>`); set the vault
 name under Settings.
 
+### Reusing an explanation (Vergelijkbare uitleg)
+
+Under the text box is a list of explanations you wrote for similar moves: first
+the same position through another move order, then the same move in the same
+opening, then the same move in other openings. Identical texts are listed once.
+The search field looks through all your explanations, also at other moves.
+**Overnemen** puts the text in the box (after what is already there); edit it
+and click **Opslaan**. It is a copy: changing one does not change the other.
+The list stays closed when it is your turn in a drill.
+
 ### Saving arrows and circles
 
 Draw on the board and click **Opslaan**: the drawing is stored with the move

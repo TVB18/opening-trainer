@@ -157,6 +157,7 @@
 			// Zetten controleren met chess.js; meteen de officiële SAN overnemen.
 			const chess = new Chess();
 			const sans = [];
+			const positions = []; // stelling na elke zet (bord, kant aan zet, rokade)
 			for (let i = 0; i < parsed.sans.length; i++) {
 				const mv = chess.move(parsed.sans[i], { sloppy: true });
 				if (!mv) {
@@ -164,6 +165,7 @@
 					return;
 				}
 				sans.push(mv.san);
+				positions.push(chess.fen().split(' ').slice(0, 3).join(' '));
 			}
 
 			// Hints en tekeningen uit het commentaar halen; de rest is de uitleg.
@@ -200,6 +202,7 @@
 				transposeFrom: tag('TranspositieVan') || '',
 				transposeMove: tag('TranspositieZet') || '',
 				sans,
+				positions,
 				comments,
 				hints,
 				shapes
@@ -248,6 +251,64 @@
 	}
 
 	// ------------------------------------------------------------------
+	// Vergelijkbare uitleg zoeken
+	// ------------------------------------------------------------------
+
+	/** Alle zetten in de boom: pad -> { key, sans, san, position, events }. */
+	function indexMoves(lines) {
+		const index = new Map();
+		for (const line of lines) {
+			line.sans.forEach((san, i) => {
+				const key = pathKey(line.sans, i);
+				if (!index.has(key)) index.set(key, { key, sans: line.sans.slice(0, i + 1), san, position: line.positions[i], events: [] });
+				const events = index.get(key).events;
+				if (!events.includes(line.event)) events.push(line.event);
+			});
+		}
+		return index;
+	}
+
+	/**
+	 * Uitleg bij andere zetten die op deze zet lijken, beste eerst:
+	 *   'position' = zelfde stelling via een andere zetvolgorde
+	 *   'opening'  = zelfde zet in dezelfde opening
+	 *   'move'     = zelfde zet in een andere opening
+	 *   'search'   = een andere zet (alleen als er een zoektekst is)
+	 * Binnen een groep staat de zet met de meeste gemeenschappelijke beginzetten bovenaan.
+	 * Gelijke teksten staan er één keer in; count = bij hoeveel zetten de tekst staat.
+	 */
+	function similarNotes(index, notes, key, event, query) {
+		const me = index.get(key);
+		if (!me) return [];
+		const plain = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+		const san = s => s.replace(/[+#]/g, '');
+		const words = plain(query || '').split(' ').filter(Boolean);
+		const kinds = ['position', 'opening', 'move', 'search'];
+		const found = [];
+		for (const [k, text] of Object.entries(notes)) {
+			const it = index.get(k);
+			if (!it || k === key || !text || plain(text) === plain(notes[key] || '')) continue;
+			const hay = plain(text + ' ' + it.san);
+			if (!words.every(w => hay.includes(w))) continue;
+			const sameMove = san(it.san) === san(me.san) && it.sans.length % 2 === me.sans.length % 2;
+			const kind = it.position === me.position ? 'position' :
+				sameMove ? (it.events.includes(event) ? 'opening' : 'move') :
+				words.length ? 'search' : '';
+			if (!kind) continue;
+			let shared = 0;
+			while (shared < me.sans.length && me.sans[shared] === it.sans[shared]) shared++;
+			found.push({ key: k, sans: it.sans, event: it.events.includes(event) ? event : it.events[0], text, kind, shared, count: 1 });
+		}
+		found.sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || b.shared - a.shared || a.sans.length - b.sans.length);
+		const byText = new Map();
+		for (const f of found) {
+			const t = plain(f.text);
+			if (byText.has(t)) byText.get(t).count++; else byText.set(t, f);
+		}
+		return [...byText.values()];
+	}
+
+	// ------------------------------------------------------------------
 	// 3) Wegschrijven
 	// ------------------------------------------------------------------
 
@@ -290,5 +351,5 @@
 		return lines.map(l => lineToPgn(l, notes, hints, shapes)).join('\n');
 	}
 
-	return { parsePgn, collectNotes, collectHints, collectShapes, mergeShapes, shapeTags, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
+	return { parsePgn, collectNotes, collectHints, collectShapes, mergeShapes, shapeTags, indexMoves, similarNotes, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
 });

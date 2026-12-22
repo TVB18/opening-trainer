@@ -81,7 +81,7 @@ button.confirm { border-color: var(--neon-red); color: #ffe4e6; }
 
 .filebtn input { display: none; }
 
-select, input[type="text"], input[type="number"], textarea {
+select, input[type="text"], input[type="search"], input[type="number"], textarea {
 	background: var(--panel-2);
 	color: var(--text);
 	border: 1px solid var(--border);
@@ -269,6 +269,12 @@ circle.shape { fill: none; stroke: var(--shape); stroke-width: 0.08; }
 .feedback.done { color: var(--neon-cyan); }
 #noteCard .row { margin-top: 8px; }
 .shape-row[hidden], .shape-row [hidden] { display: none; }
+.similar-box { margin-top: 10px; }
+.similar-box input { width: 100%; margin: 6px 0; box-sizing: border-box; }
+.similar-box ul { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.similar-box li { padding: 8px 0; border-top: 1px solid rgba(148, 163, 184, 0.2); font-size: 0.92rem; }
+.similar-head { font-size: 0.85rem; opacity: 0.75; }
+.similar-text { margin: 2px 0 6px; overflow-wrap: anywhere; }
 
 /* 6) Statistieken */
 .stats-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; }

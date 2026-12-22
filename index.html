@@ -174,6 +174,12 @@
 					<button id="downloadPgn" type="button" hidden>Download PGN</button>
 				</div>
 				<div id="noteStatus" class="muted small-text" role="status" aria-live="polite"></div>
+				<details id="similarBox" class="similar-box" hidden>
+					<summary>Vergelijkbare uitleg <span id="similarCount" class="muted"></span></summary>
+					<input id="similarSearch" type="search" placeholder="Zoek in al je uitleg, bv. loper of centrum" aria-label="Zoek in al je uitleg" />
+					<ul id="similarList"></ul>
+					<div id="similarMore" class="muted small-text"></div>
+				</details>
 				<div id="evalBox" class="eval-box" hidden>
 					<div class="eval-head"><h3>Stockfish</h3><div class="eval-bar" title="Evaluatie na de zet: hoe meer gevuld, hoe beter voor jou"><span id="evalBar"></span></div></div>
 					<div id="evalBody" class="eval-body"></div>

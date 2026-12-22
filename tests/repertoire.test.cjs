@@ -174,3 +174,37 @@ test('een tekening geldt voor alle lijnen met dezelfde zetten; onbekende codes b
 	assert.equal((R.toPgn(lines, {}, {}, shapes).match(/\[%csl Gd4,Ge4\]/g) || []).length, 2);
 	assert.ok(!R.toPgn(lines, {}, {}, { e4: [] }).includes('%'), 'lege tekening schrijft niets');
 });
+
+test('vergelijkbare uitleg: zelfde stelling eerst, dan zelfde zet, zonder dubbels', () => {
+	const game = (ev, moves) => `[Event "${ev}"]\n[Black "Ik"]\n\n${moves} *\n`;
+	const { lines, errors } = R.parsePgn([
+		game('A', '1. d4 d5 2. c4 e6 3. Nc3 Nf6'),
+		game('A', '1. c4 e6 2. Nc3 d5 3. d4 Nf6'),
+		game('A', '1. d4 d5 2. Nf3 Nf6'),
+		game('A', '1. d4 d5 2. e3 Nf6'),
+		game('B', '1. e4 Nf6 2. e5 Nd5')
+	].join('\n'), 't.pgn');
+	assert.deepEqual(errors, []);
+	const index = R.indexMoves(lines);
+	const me = 'd4 d5 c4 e6 Nc3 Nf6';
+	const notes = {
+		'e4 Nf6': 'Valt e4 aan.',
+		'd4 d5 Nf3 Nf6': 'Ontwikkelt.',
+		'd4 d5 e3 Nf6': 'ontwikkelt. ',
+		'c4 e6 Nc3 d5 d4 Nf6': 'Dekt  het centrum één keer.',
+		'd4 d5': 'Neemt het centrum.',
+		'pad dat niet bestaat': 'weg'
+	};
+	const brief = l => l.map(s => [s.kind, s.key, s.count]);
+	assert.deepEqual(brief(R.similarNotes(index, notes, me, 'A')), [
+		['position', 'c4 e6 Nc3 d5 d4 Nf6', 1],
+		['opening', 'd4 d5 Nf3 Nf6', 2],
+		['move', 'e4 Nf6', 1]
+	]);
+	assert.deepEqual(brief(R.similarNotes(index, notes, me, 'A', 'CENTRUM')), [
+		['position', 'c4 e6 Nc3 d5 d4 Nf6', 1],
+		['search', 'd4 d5', 1]
+	]);
+	assert.equal(R.similarNotes(index, notes, me, 'A', 'een keer').length, 1, 'accenten tellen niet');
+	assert.ok(!R.similarNotes(index, { ...notes, [me]: 'Ontwikkelt.' }, me, 'A').some(s => s.kind === 'opening'), 'eigen tekst niet nog eens');
+});
