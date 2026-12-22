@@ -101,6 +101,12 @@ Ctrl+Enter saves. **Open notitie in Obsidian** opens the opening's note
 (`obsidian://open?vault=<vault name>&file=<folder>/<Event>`); set the vault
 name under Settings.
 
+If a PGN file was changed outside the app since it was loaded (by a script, another
+tab or OneDrive), **Opslaan** does not overwrite it. Your text stays in the box and
+**Nieuwe versie laden en opslaan** loads the new version, keeps your drill going and
+puts your text in it. If the same move got a different text there, the app shows it
+and asks you to click **Opslaan** again before replacing it.
+
 ### Reusing an explanation (Vergelijkbare uitleg)
 
 Under the text box is a list of explanations you wrote for similar moves: first

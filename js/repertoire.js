@@ -324,6 +324,17 @@
 		return String(text).replace(/[{}[\]]/g, '').replace(/\s+/g, ' ').trim();
 	}
 
+	/**
+	 * Een tekst samenvoegen die op twee plaatsen gewijzigd kan zijn: before = wat de app
+	 * kende, mine = wat nu in het tekstvak staat, disk = wat nu in het bestand staat.
+	 * conflict = beide verschillend gewijzigd; dan blijft value je eigen tekst.
+	 */
+	function mergeText(before, mine, disk) {
+		const [b, m, d] = [before, mine, disk].map(s => cleanComment(s || ''));
+		if (m === b) return { value: disk || '', conflict: false };
+		return { value: mine || '', conflict: d !== b && d !== m };
+	}
+
 	/** Eén lijn als PGN-tekst, met de uitleg uit de notes-map, de hints en de tekeningen. */
 	function lineToPgn(line, notes, hints = {}, shapes = {}) {
 		const head = line.headers.map(([k, v]) => `[${k} "${escapeTag(v)}"]`).join('\n');
@@ -351,5 +362,5 @@
 		return lines.map(l => lineToPgn(l, notes, hints, shapes)).join('\n');
 	}
 
-	return { parsePgn, collectNotes, collectHints, collectShapes, mergeShapes, shapeTags, indexMoves, similarNotes, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
+	return { parsePgn, collectNotes, collectHints, collectShapes, mergeShapes, shapeTags, indexMoves, similarNotes, mergeText, toPgn, lineToPgn, pathKey, parseMoveText, splitGames };
 });

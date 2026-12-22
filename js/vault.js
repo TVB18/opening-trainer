@@ -36,6 +36,7 @@
 	const Vault = {
 		dir: null,       // de gekozen map (FileSystemDirectoryHandle)
 		pgnDir: null,    // de map met de .pgn-bestanden (Assets of de map zelf)
+		known: new Map(), // naam -> tekst zoals de app ze het laatst las of schreef
 
 		supported() {
 			return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
@@ -93,6 +94,25 @@
 				}
 			}
 			out.sort((a, b) => a.name.localeCompare(b.name));
+			this.known = new Map(out.map(f => [f.name, f.text]));
+			return out;
+		},
+
+		/**
+		 * Welke van deze bestanden zijn buiten de app gewijzigd (of verdwenen) sinds
+		 * de app ze las of schreef? Die mogen niet zomaar overschreven worden.
+		 */
+		async changedOnDisk(names) {
+			const out = [];
+			for (const name of names) {
+				try {
+					const file = await (await this.pgnDir.getFileHandle(name)).getFile();
+					if (await file.text() !== this.known.get(name)) out.push(name);
+				} catch (e) {
+					if (e.name !== 'NotFoundError') throw e;
+					out.push(name);
+				}
+			}
 			return out;
 		},
 
@@ -102,6 +122,7 @@
 			const w = await fh.createWritable();
 			await w.write(text);
 			await w.close();
+			this.known.set(name, text);
 		},
 
 		async forget() {

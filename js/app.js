@@ -216,7 +216,14 @@
 	// ------------------------------------------------------------------
 	// 4) Repertoire laden
 	// ------------------------------------------------------------------
+	/** Repertoire laden en opnieuw beginnen. */
 	function applyFiles(files, source) {
+		setRepertoire(files, source);
+		resetBoard();
+	}
+
+	/** Repertoire vervangen; een lopende training blijft staan. */
+	function setRepertoire(files, source) {
 		const parsed = [];
 		const errors = [];
 		for (const f of files) {
@@ -242,7 +249,6 @@
 		buildSelectionUi();
 		renderStats();
 		updateSummary();
-		resetBoard();
 	}
 
 	async function loadFromVault() {
@@ -553,6 +559,7 @@
 			$('hintField').hidden = true;
 			$('saveNote').disabled = true;
 			$('noteHelp').hidden = false;
+			$('reloadSave').hidden = true;
 			link.hidden = !d;
 			if (d) setObsidianLink(d.line.event);
 			$('similarBox').hidden = true;
@@ -574,6 +581,7 @@
 		$('saveNote').disabled = false;
 		$('noteHelp').hidden = true;
 		$('noteStatus').textContent = '';
+		$('reloadSave').hidden = true;
 		link.hidden = false;
 		setObsidianLink(d.line.event);
 		$('similarSearch').value = '';
@@ -773,47 +781,115 @@
 	// ------------------------------------------------------------------
 	// 8) Uitleg opslaan
 	// ------------------------------------------------------------------
-	async function saveNote() {
+	let saving = Promise.resolve(); // na elkaar opslaan, nooit door elkaar
+
+	/** reload = eerst de nieuwe versie uit de map laden (het bestand is buiten de app gewijzigd). */
+	function saveNote(reload) {
 		const d = state.drill;
 		if (!d || state.selectedPly < 0) return;
 		const key = Repertoire.pathKey(d.line.sans, state.selectedPly);
-		const value = $('noteText').value.trim();
-		if (value) state.notes[key] = value; else delete state.notes[key];
-		const withHint = !$('hintText').disabled;
-		const hint = $('hintText').value.trim();
-		if (withHint) { if (hint) state.hints[key] = hint; else delete state.hints[key]; }
-		// Alleen als het bord de stelling na deze zet toont, en er iets aan de tekening veranderd is.
-		const withShapes = key === state.shapesKey && shapesChanged();
-		if (withShapes) {
-			const shapes = currentShapes().slice();
-			state.shapes[key] = shapes;
-			state.shapesHidden = false;
-			board.setShapes(shapes);
+		const form = {
+			key,
+			note: $('noteText').value.trim(),
+			hint: $('hintText').disabled ? null : $('hintText').value.trim(),
+			// Alleen als het bord de stelling na deze zet toont, en er iets aan de tekening veranderd is.
+			shapes: key === state.shapesKey && shapesChanged() ? currentShapes().slice() : null
+		};
+		$('reloadSave').hidden = true;
+		saving = saving.then(() => storeNote(form, reload === true)).catch(e => {
+			$('noteStatus').textContent = 'Opslaan is mislukt: ' + e.message + ' Klik op "Opnieuw verbinden" en probeer opnieuw.';
+		});
+	}
+
+	/** Bestanden waarin een lijn door deze zet gaat. */
+	function filesWith(key) {
+		return state.files.filter(f => f.lines.some(l => (l.sans.join(' ') + ' ').startsWith(key + ' ')));
+	}
+
+	async function storeNote(form, reload) {
+		const key = form.key;
+		const vault = state.source === 'vault';
+		if (vault) {
+			if (reload) {
+				const problem = await mergeWithVault(form);
+				if (problem) { $('noteStatus').textContent = problem; return; }
+			}
+			const stale = await Vault.changedOnDisk(filesWith(key).map(f => f.name));
+			if (stale.length) {
+				$('noteStatus').textContent = `Nog niet opgeslagen: ${stale.join(', ')} is buiten de app gewijzigd sinds je het laadde. Je tekst staat hierboven nog. ` +
+					'Met de knop hieronder laadt de app de nieuwe versie en zet ze je tekst erin.';
+				$('reloadSave').hidden = false;
+				return;
+			}
 		}
 
-		if (state.source === 'vault') {
-			// Alleen bestanden herschrijven met een lijn die door deze zet gaat.
-			const changed = state.files.filter(f => f.lines.some(l => (l.sans.join(' ') + ' ').startsWith(key + ' ')));
-			try {
-				for (const f of changed) await Vault.writePgn(f.name, Repertoire.toPgn(f.lines, state.notes, state.hints, state.shapes));
-				$('noteStatus').textContent = `Opgeslagen in ${changed.map(f => f.name).join(', ')}.`;
-			} catch (e) {
-				$('noteStatus').textContent = 'Opslaan in de Obsidian-map is mislukt: ' + e.message + ' Klik op "Opnieuw verbinden" en probeer opnieuw.';
+		if (form.note) state.notes[key] = form.note; else delete state.notes[key];
+		if (form.hint !== null) { if (form.hint) state.hints[key] = form.hint; else delete state.hints[key]; }
+		if (form.shapes) {
+			state.shapes[key] = form.shapes;
+			if (key === state.shapesKey) {
+				state.shapesHidden = false;
+				board.setShapes(form.shapes);
 			}
+		}
+
+		if (vault) {
+			// Alleen bestanden herschrijven met een lijn die door deze zet gaat.
+			const changed = filesWith(key);
+			for (const f of changed) await Vault.writePgn(f.name, Repertoire.toPgn(f.lines, state.notes, state.hints, state.shapes));
+			$('noteStatus').textContent = `Opgeslagen in ${changed.map(f => f.name).join(', ')}.`;
 		} else {
-			if (value) localNotes[key] = value; else delete localNotes[key];
+			if (form.note) localNotes[key] = form.note; else delete localNotes[key];
 			save(KEYS.notes, localNotes);
-			if (withHint) {
-				if (hint) localHints[key] = hint; else delete localHints[key];
+			if (form.hint !== null) {
+				if (form.hint) localHints[key] = form.hint; else delete localHints[key];
 				save(KEYS.hints, localHints);
 			}
-			if (withShapes) { localShapes[key] = state.shapes[key]; save(KEYS.shapes, localShapes); }
+			if (form.shapes) { localShapes[key] = state.shapes[key]; save(KEYS.shapes, localShapes); }
 			$('noteStatus').textContent = 'Opgeslagen in deze browser. Gebruik "Download PGN" of koppel de Obsidian-map om het in je PGN te zetten.';
 		}
+		refreshNoteViews();
+	}
+
+	function refreshNoteViews() {
 		renderMoves();
 		renderShapeRow();
 		renderSimilar();
 		updateButtons();
+	}
+
+	/**
+	 * De nieuwe versie uit de map laden zonder de training af te breken, en je tekst
+	 * samenvoegen met wat er nu staat. Geeft een melding terug als opslaan niet kan.
+	 */
+	async function mergeWithVault(form) {
+		const key = form.key;
+		const files = await Vault.readPgns();
+		const errors = files.flatMap(f => Repertoire.parsePgn(f.text, f.name).errors);
+		if (errors.length) return `Niet opgeslagen: de nieuwe versie bevat een leesfout (${errors[0]}). Je tekst staat hierboven nog.`;
+		const before = { note: state.notes[key], hint: state.hints[key], shapes: Repertoire.shapeTags(state.shapes[key]) };
+		const drawn = shapesChanged();
+		setRepertoire(files, 'vault');
+		if (!drawn && !state.shapesHidden) board.setShapes(savedShapes());
+		refreshNoteViews();
+		if (!filesWith(key).length) return 'Niet opgeslagen: deze zet staat niet meer in je repertoire. Je tekst staat hierboven nog.';
+
+		const note = Repertoire.mergeText(before.note, form.note, state.notes[key]);
+		const hint = form.hint === null ? null : Repertoire.mergeText(before.hint, form.hint, state.hints[key]);
+		const now = Repertoire.shapeTags(state.shapes[key]);
+		const other = [];
+		if (note.conflict) other.push(`de uitleg "${state.notes[key] || '(leeg)'}"`);
+		if (hint && hint.conflict) other.push(`de hint "${state.hints[key] || '(leeg)'}"`);
+		if (form.shapes && now !== before.shapes && now !== Repertoire.shapeTags(form.shapes)) other.push('een andere tekening');
+		form.note = note.value;
+		if (hint) form.hint = hint.value;
+		// Wat je zelf niet wijzigde, komt uit het bestand.
+		const d = state.drill;
+		if (d && state.selectedPly >= 0 && Repertoire.pathKey(d.line.sans, state.selectedPly) === key) {
+			$('noteText').value = form.note;
+			if (hint) $('hintText').value = form.hint;
+		}
+		return other.length ? `Nieuwe versie geladen, nog niet opgeslagen: bij deze zet staat daar ${other.join(' en ')}. Klik op Opslaan om dat te vervangen door wat jij hier hebt.` : '';
 	}
 
 	function downloadPgns() {
@@ -1021,7 +1097,8 @@
 			const pgn = shownChess().pgn() || '';
 			copyText(pgn ? pgn + ' *' : '*', 'PGN');
 		});
-		$('saveNote').addEventListener('click', saveNote);
+		$('saveNote').addEventListener('click', () => saveNote());
+		$('reloadSave').addEventListener('click', () => saveNote(true));
 		$('similarSearch').addEventListener('input', renderSimilar);
 		$('similarBox').querySelector('summary').addEventListener('click', () => {
 			if (!awaitingMove()) state.similarOpen = !$('similarBox').open; // de klik zelf klapt pas hierna om

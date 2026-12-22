@@ -208,3 +208,14 @@ test('vergelijkbare uitleg: zelfde stelling eerst, dan zelfde zet, zonder dubbel
 	assert.equal(R.similarNotes(index, notes, me, 'A', 'een keer').length, 1, 'accenten tellen niet');
 	assert.ok(!R.similarNotes(index, { ...notes, [me]: 'Ontwikkelt.' }, me, 'A').some(s => s.kind === 'opening'), 'eigen tekst niet nog eens');
 });
+
+test('mergeText: eigen wijziging, wijziging in het bestand of allebei', () => {
+	const m = R.mergeText;
+	assert.deepEqual(m('oud', 'mijn', 'oud'), { value: 'mijn', conflict: false });
+	assert.deepEqual(m('oud', 'oud', 'nieuw'), { value: 'nieuw', conflict: false }, 'niet gewijzigd: tekst uit het bestand');
+	assert.deepEqual(m('oud', 'mijn', 'nieuw'), { value: 'mijn', conflict: true });
+	assert.deepEqual(m('oud', 'zelfde', 'zelfde'), { value: 'zelfde', conflict: false });
+	assert.deepEqual(m('oud', '', 'oud'), { value: '', conflict: false }, 'gewist');
+	assert.deepEqual(m(undefined, 'mijn', undefined), { value: 'mijn', conflict: false });
+	assert.deepEqual(m('a\nb', 'mijn', 'a b'), { value: 'mijn', conflict: false }, 'regeleinden tellen niet');
+});
