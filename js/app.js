@@ -577,6 +577,7 @@
 		link.hidden = false;
 		setObsidianLink(d.line.event);
 		$('similarSearch').value = '';
+		similarOpenKey = null;
 		// Ben jij aan zet in een training, dan blijft de lijst dicht: ze zou je zet kunnen verraden.
 		$('similarBox').open = state.similarOpen && !awaitingMove();
 		renderSimilar();
@@ -589,6 +590,8 @@
 	const SIMILAR_LABEL = { position: 'Zelfde stelling', opening: 'Zelfde zet', move: 'Zelfde zet, andere opening', search: 'Andere zet' };
 	const SIMILAR_MAX = 10;
 	let similarList = [];
+	let similarOpenKey = null;  // pad van het resultaat waarvan het bord openstaat
+	let compare = null;         // { el, board }: het kleine bord, één keer gemaakt en telkens hergebruikt
 
 	function renderSimilar() {
 		const d = state.drill;
@@ -601,12 +604,55 @@
 		$('similarList').innerHTML = similarList.slice(0, SIMILAR_MAX).map((s, n) => {
 			const i = s.sans.length - 1;
 			const move = `${Math.floor(i / 2) + 1}${i % 2 ? '...' : '.'}${s.sans[i]}`;
-			return `<li><div class="similar-head" title="${escapeHtml(lineLabel({ sans: s.sans }))}"><b>${SIMILAR_LABEL[s.kind]}</b> · ${escapeHtml(s.event)} · ${escapeHtml(move)}` +
-				(s.count > 1 ? ` · staat bij ${s.count} zetten` : '') + '</div>' +
+			return `<li data-n="${n}"><button type="button" class="similar-head" aria-expanded="false" title="Toon deze stelling naast de jouwe"><b>${SIMILAR_LABEL[s.kind]}</b> · ${escapeHtml(s.event)} · ${escapeHtml(move)}` +
+				(s.count > 1 ? ` · staat bij ${s.count} zetten` : '') + '</button>' +
 				`<div class="similar-text">${escapeHtml(s.text)}</div>` +
 				`<button type="button" class="small" data-similar="${n}">Overnemen</button></li>`;
 		}).join('') || `<li class="muted">${query.trim() ? 'Niets gevonden.' : 'Nog geen uitleg bij dezelfde zet. Zoek hierboven op een woord.'}</li>`;
 		$('similarMore').textContent = similarList.length > SIMILAR_MAX ? `Nog ${similarList.length - SIMILAR_MAX} andere: zoek op een woord om te beperken.` : '';
+		showCompare();
+	}
+
+	/** Het kleine bord onder het geopende resultaat zetten, of weghalen als er geen openstaat. */
+	function showCompare() {
+		const n = similarList.slice(0, SIMILAR_MAX).findIndex(s => s.key === similarOpenKey);
+		$('similarList').querySelectorAll('li[data-n]').forEach(li => {
+			const open = Number(li.dataset.n) === n;
+			li.classList.toggle('open', open);
+			li.querySelector('.similar-head').setAttribute('aria-expanded', open);
+		});
+		if (n < 0) { similarOpenKey = null; if (compare) compare.el.remove(); return; }
+		if (!compare) {
+			const el = document.createElement('div');
+			el.className = 'compare';
+			el.innerHTML = '<div class="mini"></div><div class="compare-info"><div class="compare-moves mono"></div><div class="compare-diff"></div></div>';
+			compare = { el, board: new Board(el.querySelector('.mini'), { readOnly: true }) };
+		}
+		const s = similarList[n];
+		const chess = new Chess();
+		let last = null;
+		for (const san of s.sans) last = chess.move(san);
+		const mini = compare.board;
+		mini.setPieceSet(settings.pieceSet);
+		mini.el.classList.toggle('theme-neon', settings.boardTheme === 'neon');
+		mini.setOrientation(board.orientation);
+		mini.setPosition(chess.board());
+		const diff = Board.diffSquares(board.position, mini.position);
+		mini.setMarks({ lastMove: [last.from, last.to], diff });
+		mini.render();
+		compare.el.querySelector('.compare-moves').textContent = lineLabel(s);
+		compare.el.querySelector('.compare-diff').innerHTML = diff.length ?
+			`<span class="diff-dot"></span>${diff.length} ${diff.length === 1 ? 'veld verschilt' : 'velden verschillen'} met je stelling` :
+			'De stukken staan precies zoals in je stelling.';
+		$('similarList').querySelector(`li[data-n="${n}"]`).appendChild(compare.el);
+	}
+
+	/** Klik op een resultaat: bord openen, of sluiten als het al openstond. */
+	function toggleCompare(n) {
+		const key = similarList[n].key;
+		similarOpenKey = similarOpenKey === key ? null : key;
+		showCompare();
+		if (similarOpenKey) compare.el.scrollIntoView({ block: 'nearest' });
 	}
 
 	/** Tekst in het vak zetten (achteraan als er al iets staat); opslaan doe je zelf. */
@@ -844,6 +890,7 @@
 		board.setPieceSet(settings.pieceSet);
 		$('board').classList.toggle('theme-neon', settings.boardTheme === 'neon');
 		board.render();
+		if (similarOpenKey) showCompare();
 	}
 
 	function initSettingsUi() {
@@ -981,7 +1028,10 @@
 		});
 		$('similarList').addEventListener('click', (e) => {
 			const b = e.target.closest('button[data-similar]');
-			if (b) takeSimilar(similarList[Number(b.dataset.similar)].text);
+			if (b) { takeSimilar(similarList[Number(b.dataset.similar)].text); return; }
+			const li = e.target.closest('li[data-n]');
+			// Tekst selecteren of op het kleine bord klikken sluit het niet.
+			if (li && !e.target.closest('.compare') && !String(getSelection())) toggleCompare(Number(li.dataset.n));
 		});
 		$('showShapes').addEventListener('click', () => {
 			const all = currentShapes();

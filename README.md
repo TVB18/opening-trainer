@@ -109,6 +109,9 @@ opening, then the same move in other openings. Identical texts are listed once.
 The search field looks through all your explanations, also at other moves.
 **Overnemen** puts the text in the box (after what is already there); edit it
 and click **Opslaan**. It is a copy: changing one does not change the other.
+Click a result to see its position on a small board, from the same side as
+your own board. Amber squares hold something else than on your board; the last
+move has a cyan outline. The small board is for looking only.
 The list stays closed when it is your turn in a drill.
 
 ### Saving arrows and circles

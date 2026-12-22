@@ -162,6 +162,8 @@ details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
 
 /* 4) Bord */
 .board-card { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+/* Naast elkaar: het bord blijft in beeld terwijl je de kaart Waarom doorloopt. */
+@media (min-width: 901px) { .board-card { position: sticky; top: 12px; } }
 .board {
 	width: var(--board-size);
 	height: var(--board-size);
@@ -271,10 +273,24 @@ circle.shape { fill: none; stroke: var(--shape); stroke-width: 0.08; }
 .shape-row[hidden], .shape-row [hidden] { display: none; }
 .similar-box { margin-top: 10px; }
 .similar-box input { width: 100%; margin: 6px 0; box-sizing: border-box; }
-.similar-box ul { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.similar-box ul { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow-y: auto; }
+.similar-box li[data-n] { cursor: pointer; }
+.similar-box li[data-n]:hover .similar-head { text-decoration: underline; }
 .similar-box li { padding: 8px 0; border-top: 1px solid rgba(148, 163, 184, 0.2); font-size: 0.92rem; }
-.similar-head { font-size: 0.85rem; opacity: 0.75; }
+.similar-head { display: block; width: 100%; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; text-align: left; cursor: pointer; font-size: 0.85rem; opacity: 0.75; }
+.similar-box .similar-head:hover:not(:disabled) { box-shadow: none; transform: none; background: none; }
+.similar-head::before { content: '▸ '; }
+.similar-box li.open .similar-head::before { content: '▾ '; }
 .similar-text { margin: 2px 0 6px; overflow-wrap: anywhere; }
+/* Klein bord om een gelijkaardige stelling te vergelijken */
+.compare { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 2px 4px; cursor: default; }
+.compare-info { flex: 1 1 160px; min-width: 0; font-size: 0.85rem; display: flex; flex-direction: column; gap: 8px; }
+.mini { --board-size: 280px; flex: none; touch-action: auto; }
+.mini .piece { cursor: default; }
+.mini .coord { font-size: 0.55rem; }
+.mini .sq.last::after { background: none; box-shadow: inset 0 0 0 2px var(--neon-cyan); }
+.mini .sq.diff::before { content: ""; position: absolute; inset: 0; background: rgba(245, 158, 11, 0.5); }
+.diff-dot { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 5px; border-radius: 2px; background: var(--neon-amber); }
 
 /* 6) Statistieken */
 .stats-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; }

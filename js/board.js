@@ -13,6 +13,7 @@
 //   targets(square)        -> lijst met legale doelvakken
 //   onMove(from, to)       -> de speler heeft een zet gedaan
 //   onShapes(cleared)      -> de speler heeft getekend (false) of alles weggeklikt (true)
+//   readOnly: true         -> alleen kijken: geen zetten en geen tekeningen
 //
 // animateMove(move, ms) laat een zet na render() over het bord glijden
 // (rokade: ook de toren; geslagen stuk verdwijnt pas als de zet aankomt).
@@ -38,6 +39,12 @@
 		const old = shapes.find(s => s.from === shape.from && s.to === shape.to);
 		const rest = shapes.filter(s => s !== old);
 		return old && old.color === shape.color ? rest : rest.concat(shape);
+	}
+
+	/** Velden waar iets anders staat in twee stellingen ({ vak: stuk }), gesorteerd. */
+	function diffSquares(a, b) {
+		const id = p => p ? p.color + p.type : '';
+		return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(sq => id(a[sq]) !== id(b[sq])).sort();
 	}
 
 	class Board {
@@ -72,6 +79,7 @@
 			this.overlay.setAttribute('class', 'shapes');
 			this.overlay.setAttribute('aria-hidden', 'true');
 			this.el.appendChild(this.overlay);
+			if (this.cb.readOnly) return;
 			this.el.addEventListener('contextmenu', e => e.preventDefault()); // rechtermuisknop = tekenen
 			this.el.addEventListener('pointerdown', e => this.onDown(e));
 			window.addEventListener('pointermove', e => this.onDragMove(e));
@@ -130,6 +138,7 @@
 					(has('reveal', sq) ? ' reveal' : '') +
 					(has('wrong', sq) ? ' wrong' : '') +
 					(has('good', sq) ? ' good' : '') +
+					(has('diff', sq) ? ' diff' : '') +
 					(this.selected === sq ? ' selected' : '') +
 					(targets.has(sq) ? (p ? ' target capture' : ' target') : '');
 				const showRank = (i % 8 === 0);
@@ -330,5 +339,6 @@
 
 	Board.toggleShape = toggleShape;
 	Board.shapeColor = shapeColor;
+	Board.diffSquares = diffSquares;
 	root.Board = Board;
 })(typeof self !== 'undefined' ? self : this);
