@@ -151,7 +151,11 @@ there: the app writes the lines it has in memory.
 
 - `--recalc` also recalculates the percentages of the lines already in that
   opening, from the Lichess figures in the local cache (`local/`, not in Git).
-  Without figures, the percentage is split evenly.
+  Without figures, the percentage is split evenly. For White's first three
+  moves the real share counts, so a rare sideline stays rare; after that a
+  branch's weight is divided over its continuations.
+- `--zonder-laatste=8.1/4` leaves out the last move of variation 4 in study 8.1,
+  for example when it clashes with your answer in the same position elsewhere.
 - The import only adds and extends lines. If you shorten or change a variation
   in the note, remove the old line from the PGN yourself.
 

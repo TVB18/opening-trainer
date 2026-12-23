@@ -6,6 +6,8 @@
 // Vorm van de notitie:
 //   # Chapter 1: Naam   /   ## Study 2: Naam   /   ### Variation 3:   /   1. d4 d5 2. c4 e6 ...
 // Met --recalc krijgen ook de bestaande lijnen van deze opening een nieuw percentage.
+// Met --zonder-laatste=8.1/4,11.1/4 (studie/variatie) valt de laatste zet van die varianten weg,
+// bv. als die botst met je antwoord in dezelfde stelling elders.
 // Lege varianten worden overgeslagen; opnieuw draaien voegt alleen toe wat nieuw is.
 // - Kortere lijnen die volledig in een nieuwe variant zitten, worden vervangen.
 // - Uitleg, hints en pijlen hangen aan het pad van zetten en komen dus ook in de nieuwe lijnen.
@@ -19,6 +21,7 @@ const { Chess } = require('../vendor/chess.js');
 const args = process.argv.slice(2);
 const write = args.includes('--write');
 const recalc = args.includes('--recalc');
+const cut = ((args.find(a => a.startsWith('--zonder-laatste=')) || '').split('=')[1] || '').split(',').filter(Boolean);
 const [mdFile, pgnFile, event] = args.filter(a => !a.startsWith('--'));
 if (!event) { console.error('Gebruik: node tools/import-variations.cjs <notitie.md> <repertoire.pgn> "<Event>" [--recalc] [--write]'); process.exit(1); }
 
@@ -48,6 +51,7 @@ fs.readFileSync(mdFile, 'utf8').split(/\r?\n/).forEach((raw, i) => {
 			if (!mv) { problems.push(`${id} (${where}): zet ${Math.floor(sans.length / 2) + 1} "${san}" is niet legaal`); return; }
 			sans.push(mv.san);
 		}
+		if (cut.includes(`${code}/${at.v[1]}`)) sans.pop();
 		variations.push({ id, sans, studie: `${code} ${at.st[2]}`, hoofdstuk: `${at.ch[1]} ${at.ch[2]}` });
 	} else if (line && !line.startsWith('#')) problems.push(`regel ${i + 1}: niet herkend: ${line.slice(0, 60)}`);
 });
@@ -63,7 +67,8 @@ const side = own[0].side;
 
 const added = [], covered = [];
 for (const v of variations) {
-	if (own.concat(added).some(l => startsWith(l.sans, v.sans))) { covered.push(v); continue; }
+	// Een lijn met [Gat] telt niet mee: die wordt standaard niet geoefend.
+	if (own.concat(added).some(l => !l.gap && startsWith(l.sans, v.sans))) { covered.push(v); continue; }
 	if (variations.some(o => o !== v && o.sans.length > v.sans.length && startsWith(o.sans, v.sans))) { covered.push(v); continue; }
 	const headers = own[0].headers.filter(h => ['Event', 'Site', 'White', 'Black', 'Result'].includes(h[0])).map(h => h.slice());
 	const today = new Date();
@@ -100,24 +105,32 @@ if (fs.existsSync(cacheFile)) {
 	}
 }
 let known = 0, guessed = 0;
-(function spread(lines, ply, chess, prob) {
+// In de eerste zetten telt het echte aandeel: wat de cursus niet volgt (bv. 1.Nf3 d5 2.d4, dat elders
+// terechtkomt), gaat niet naar de zijtakken die er wel staan. Daarna wordt het gewicht van een tak
+// volledig verdeeld over haar vervolgen, zodat diepe lijnen niet wegsmelten.
+const REAL_SHARE_PLIES = 6;
+const mass = (function spread(lines, ply, chess, prob) {
 	const ending = lines.filter(l => l.sans.length === ply), going = lines.filter(l => l.sans.length > ply);
 	for (const l of ending) l.prob = prob;
 	const moves = [...new Set(going.map(l => l.sans[ply]))];
-	if (!moves.length) return;
+	if (!moves.length) return prob;
 	let w = moves.map(() => 1);
 	if (chess.turn() !== side) {
 		const s = lichess[posKey(chess.fen())];
 		if (moves.length > 1) { if (s) known++; else guessed++; }
 		if (s) w = moves.map(m => Math.max(s[m] || 0, 0.001));
 	}
-	const sum = w.reduce((a, b) => a + b, 0);
+	const real = chess.turn() !== side && ply < REAL_SHARE_PLIES && lichess[posKey(chess.fen())];
+	const sum = real ? 1 : w.reduce((a, b) => a + b, 0);
+	let total = 0;
 	moves.forEach((m, i) => {
 		const next = new Chess(chess.fen());
 		next.move(m);
-		spread(going.filter(l => l.sans[ply] === m), ply + 1, next, prob * w[i] / (chess.turn() === side ? 1 : sum));
+		total += spread(going.filter(l => l.sans[ply] === m), ply + 1, next, prob * w[i] / (chess.turn() === side ? 1 : sum));
 	});
+	return total;
 })(mine, 0, new Chess(), 1);
+for (const l of mine) l.prob /= mass; // samen weer 100%
 const fmt = p => { const v = p * 100; return (v >= 1 ? v.toFixed(1) : v >= 0.1 ? v.toFixed(2) : v.toFixed(3)) + '%'; };
 // Standaard alleen de nieuwe lijnen: bestaande percentages blijven zoals ze zijn.
 const shifts = [];
