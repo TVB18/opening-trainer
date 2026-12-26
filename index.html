@@ -22,6 +22,11 @@
 			<button id="toggleSettings" type="button" class="small">Inklappen</button>
 		</div>
 
+		<div id="focusBar" class="focus-bar" hidden>
+			<span id="focusText"></span>
+			<button id="focusBack" type="button" class="small">Terug naar mijn selectie</button>
+		</div>
+
 		<div id="settingsBody" class="settings-grid">
 			<div class="group">
 				<h3>Repertoire</h3>
@@ -48,9 +53,12 @@
 				<div id="eventList" class="row wrap"></div>
 				<details id="lineDetails">
 					<summary>Losse lijnen kiezen <span id="lineCount" class="muted"></span></summary>
-					<div class="row wrap">
+					<input id="lineSearch" type="search" placeholder="Zoek op naam, studie of zetten, bv. catalan, 9.1 of c4 e6 Nf3" aria-label="Zoek lijnen op naam, studienummer of zetten" autocomplete="off" />
+					<div class="row wrap line-tools">
 						<button id="linesAll" type="button" class="small">Alle aan</button>
 						<button id="linesNone" type="button" class="small">Alle uit</button>
+						<button id="focusFound" type="button" class="small" hidden>Oefen alleen deze</button>
+						<span id="searchInfo" class="muted" role="status"></span>
 					</div>
 					<div id="lineList" class="line-list"></div>
 				</details>
@@ -218,6 +226,7 @@
 
 	<script src="vendor/chess.js"></script>
 	<script src="js/repertoire.js"></script>
+	<script src="js/finder.js"></script>
 	<script src="js/trainer.js"></script>
 	<script src="js/board.js"></script>
 	<script src="js/vault.js"></script>

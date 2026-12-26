@@ -62,15 +62,19 @@
 	/**
 	 * Filter de lijnen volgens de instellingen.
 	 * settings: { side: 'w'|'b'|'both', events: [..] (leeg = alle),
-	 *             excluded: [ids], includeGaps: bool, set: 'all'|'weakest'|'missed'|'new' }
+	 *             excluded: [ids], focus: { ids } (alleen deze lijnen; gaat voor op
+	 *             kleur, openingen en excluded), includeGaps: bool, set: 'all'|'weakest'|'missed'|'new' }
 	 */
 	function buildPool(lines, settings, progress) {
 		const events = settings.events || [];
 		const excluded = new Set(settings.excluded || []);
-		let pool = lines.filter(l =>
+		const focus = settings.focus ? new Set(settings.focus.ids) : null;
+		const selected = l => focus ? focus.has(l.id) :
 			(settings.side === 'both' || !settings.side || l.side === settings.side) &&
 			(!events.length || events.includes(l.event)) &&
-			!excluded.has(l.id) &&
+			!excluded.has(l.id);
+		let pool = lines.filter(l =>
+			selected(l) &&
 			(settings.includeGaps || !l.gap)
 		);
 

@@ -31,7 +31,7 @@
 	}
 
 	const DEFAULT_SETTINGS = {
-		side: 'both', events: [], excluded: [], set: 'all', runLength: 10,
+		side: 'both', events: [], excluded: [], focus: null, set: 'all', runLength: 10,
 		pace: 500, autoNext: false, includeGaps: false, vaultName: 'Obsidian TomVB',
 		pieceSet: 'neon', boardTheme: 'neon', engine: true, animMs: 300
 	};
@@ -246,6 +246,8 @@
 		setStatus(`${state.lines.length} lijnen (${white} wit, ${black} zwart) uit ${where}`, errors.length ? 'warn' : 'ok');
 		if (errors.length) setFeedback(errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} andere)` : ''), 'bad');
 		$('downloadPgn').hidden = source !== 'files';
+		// Bestaan de gekozen lijnen niet meer (ander bestand), dan geldt weer de eigen selectie.
+		if (settings.focus && !state.lines.some(l => settings.focus.ids.includes(l.id))) clearFocus();
 		buildSelectionUi();
 		renderStats();
 		updateSummary();
@@ -328,21 +330,143 @@
 			return `<label class="chip"><input type="checkbox" data-event="${escapeHtml(ev)}" ${on ? 'checked' : ''}/> ${escapeHtml(ev)}</label>`;
 		}).join('') || '<span class="muted small-text">Nog geen repertoire geladen.</span>';
 
-		const excluded = new Set(settings.excluded);
-		let html = '';
-		let count = 0, on = 0;
-		for (const ev of events) {
-			const lines = state.lines.filter(l => l.event === ev && (settings.side === 'both' || l.side === settings.side));
-			html += `<h4>${escapeHtml(ev)}</h4>`;
-			for (const l of lines) {
-				count++;
-				const checked = !excluded.has(l.id);
-				if (checked) on++;
-				html += `<label><input type="checkbox" data-line="${escapeHtml(l.id)}" ${checked ? 'checked' : ''}/> ${escapeHtml(lineLabel(l))}${l.gap ? ' <span class="gap-tag">(gat)</span>' : ''}</label>`;
-			}
+		renderLineList();
+		renderFocus();
+	}
+
+	const linesForSide = () => state.lines.filter(l => settings.side === 'both' || l.side === settings.side);
+
+	let foundEntries = [];     // wat er nu in de lijst staat: [{ line, study }]
+	let shownGroups = [];      // per data-group van de lijst: { label, lines }
+	let shownQuery = null;
+
+	/** De lijst onder "Losse lijnen kiezen": per opening, hoofdstuk en studie, gefilterd op de zoektekst. */
+	function renderLineList() {
+		const query = $('lineSearch').value.trim();
+		const own = linesForSide();
+		foundEntries = Finder.search(own, $('lineSearch').value);
+		const found = Finder.uniqueLines(foundEntries);
+
+		// Zelfde zoektekst: openstaande groepen open laten. Nieuwe zoektekst: resultaten openklappen.
+		const keep = query === shownQuery
+			? new Set(Array.from($('lineList').querySelectorAll('details[open]')).map(d => d.dataset.key)) : null;
+		const isOpen = (key, byDefault) => (keep ? keep.has(key) : byDefault) ? ' open' : '';
+		shownQuery = query;
+		shownGroups = [];
+		const head = (label, lines) => {
+			const nr = shownGroups.push({ label, lines }) - 1;
+			return `<summary><input type="checkbox" data-group="${nr}" aria-label="${escapeHtml(label)} aan of uit"/>` +
+				`<span class="name">${escapeHtml(label)}</span><span class="count" data-count="${nr}"></span>` +
+				`<button type="button" class="small" data-focus="${nr}">Oefen alleen deze</button></summary>`;
+		};
+
+		$('lineList').innerHTML = Finder.group(foundEntries).map(ev => {
+			const chapters = ev.chapters.map(ch => {
+				const chLines = [...new Set(ch.studies.flatMap(st => st.lines))];
+				const chLabel = ch.nr ? `${ch.nr} ${ch.title}`.trim() : 'Zonder studie';
+				const key = ev.event + '|' + ch.nr;
+				const studies = ch.studies.map(st => {
+					if (!ch.nr && !st.title) return linesHtml(st.lines);
+					const stKey = key + '|' + (st.code || st.title);
+					return `<details data-key="${escapeHtml(stKey)}"${isOpen(stKey, !!query && found.length <= 40)}>` +
+						head(`${st.code} ${st.title}`.trim(), st.lines) + linesHtml(st.lines) + '</details>';
+				}).join('');
+				return `<details data-key="${escapeHtml(key)}"${isOpen(key, !!query)}>${head(chLabel, chLines)}${studies}</details>`;
+			}).join('');
+			return `<h4>${escapeHtml(ev.event)} <span class="muted" data-event-off="${escapeHtml(ev.event)}">(opening staat uit)</span></h4>${chapters}`;
+		}).join('');
+
+		let info = '';
+		if (query && found.length) info = found.length === 1 ? '1 lijn gevonden' : `${found.length} lijnen gevonden`;
+		else if (query && state.lines.length) {
+			const all = Finder.uniqueLines(Finder.search(state.lines, $('lineSearch').value)).length;
+			info = all ? `Niets gevonden bij ${settings.side === 'w' ? 'wit' : 'zwart'}, wel ${all} bij ${settings.side === 'w' ? 'zwart' : 'wit'}. Kies hierboven die kleur.`
+				: 'Niets gevonden. Zoek op naam (catalan), studie (9.1) of zetten (c4 e6 Nf3).';
 		}
-		$('lineList').innerHTML = html;
-		$('lineCount').textContent = count ? `(${on}/${count} aan)` : '';
+		$('searchInfo').textContent = info;
+		syncLineList();
+	}
+
+	/** Lijnen van één studie; de zetten die ze allemaal delen staan er één keer boven. */
+	function linesHtml(lines) {
+		const n = Finder.commonPlies(lines);
+		return '<div class="study-lines">' +
+			(n ? `<p class="shared">${escapeHtml(lineLabel({ sans: lines[0].sans.slice(0, n) }))} …</p>` : '') +
+			lines.map(l => `<label title="${escapeHtml(lineLabel(l))}"><input type="checkbox" data-line="${escapeHtml(l.id)}"/> <span>${n ? '… ' : ''}${escapeHtml(lineLabelFrom(l, n))}${l.gap ? ' <span class="gap-tag">(gat)</span>' : ''}</span></label>`).join('') +
+			'</div>';
+	}
+
+	/** Zetten vanaf een bepaalde halfzet: "3...Nf6 4.g3 dxc4". */
+	function lineLabelFrom(line, from) {
+		return line.sans.slice(from).map((san, i) => {
+			const ply = from + i;
+			return ply % 2 === 0 ? `${ply / 2 + 1}.${san}` : (i === 0 ? `${(ply + 1) / 2}...${san}` : san);
+		}).join(' ');
+	}
+
+	/** Vinkjes, tellers en knoppen bijwerken zonder de lijst opnieuw te tekenen (scrollstand blijft). */
+	function syncLineList() {
+		const excluded = new Set(settings.excluded);
+		const list = $('lineList');
+		list.querySelectorAll('input[data-line]').forEach(i => { i.checked = !excluded.has(i.dataset.line); });
+		list.querySelectorAll('input[data-group]').forEach(i => {
+			const { lines } = shownGroups[i.dataset.group];
+			const on = lines.filter(l => !excluded.has(l.id)).length;
+			i.checked = on === lines.length;
+			i.indeterminate = on > 0 && on < lines.length;
+			list.querySelector(`[data-count="${i.dataset.group}"]`).textContent = `${on}/${lines.length} aan`;
+		});
+		list.querySelectorAll('button[data-focus]').forEach(b => setFocusButton(b, shownGroups[b.dataset.focus].lines));
+		list.querySelectorAll('[data-event-off]').forEach(s => { s.hidden = !settings.events.length || settings.events.includes(s.dataset.eventOff); });
+		const found = Finder.uniqueLines(foundEntries);
+		$('focusFound').hidden = !shownQuery || !found.length;
+		setFocusButton($('focusFound'), found);
+		const own = linesForSide();
+		$('lineCount').textContent = own.length ? `(${own.filter(l => !excluded.has(l.id)).length}/${own.length} aan)` : '';
+	}
+
+	function setFocusButton(button, lines) {
+		button.disabled = !settings.includeGaps && lines.every(l => l.gap);
+		button.title = button.disabled ? 'Alleen gaten in de cursus. Zet "Gaten in de cursus meenemen" aan om ze te oefenen.' : 'Start meteen een run met alleen deze lijnen. Je vinkjes blijven zoals ze zijn.';
+	}
+
+	/** Alleen deze lijnen oefenen; kleur, openingen en vinkjes blijven bewaard voor later. */
+	function setFocus(lines, label) {
+		settings.focus = { ids: lines.map(l => l.id), label };
+		saveSettings();
+		refreshSelection();
+		startRun();
+		document.querySelector('.deck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+	}
+
+	/** Terug naar de eigen selectie. Ook zodra je zelf iets aan die selectie verandert. */
+	function clearFocus() {
+		settings.focus = null;
+		saveSettings();
+	}
+
+	function renderFocus() {
+		$('focusBar').hidden = !settings.focus;
+		if (!settings.focus) return;
+		const n = Trainer.buildPool(state.lines, Object.assign({}, settings, { set: 'all' }), progress).pool.length;
+		$('focusText').textContent = `Je oefent nu alleen: ${settings.focus.label}` + (state.lines.length ? ` (${n} ${n === 1 ? 'lijn' : 'lijnen'})` : '');
+	}
+
+	/** Na een wijziging in de selectie: vinkjes, balk, statistieken en samenvatting. */
+	function refreshSelection() {
+		syncLineList();
+		renderFocus();
+		renderStats();
+		updateSummary();
+	}
+
+	/** Lijnen aan- of uitzetten in de eigen selectie. */
+	function setLines(ids, on) {
+		const set = new Set(settings.excluded);
+		for (const id of ids) { if (on) set.delete(id); else set.add(id); }
+		settings.excluded = Array.from(set);
+		clearFocus();
+		refreshSelection();
 	}
 
 	function selectedEvents() {
@@ -956,7 +1080,7 @@
 		const side = { w: 'Wit', b: 'Zwart', both: 'Wit en zwart' }[settings.side];
 		const setName = { all: 'Alles', weakest: 'Zwakste 5', missed: 'Gemist in vorige run', new: 'Nog nooit geoefend' }[settings.set];
 		const { pool } = state.lines.length ? currentPool() : { pool: [] };
-		$('settingsSummary').textContent = `${side} · ${setName} · ${settings.runLength} lijnen per run` + (state.lines.length ? ` · ${pool.length} lijnen in de selectie` : '');
+		$('settingsSummary').textContent = `${settings.focus ? 'Eigen keuze' : side} · ${setName} · ${settings.runLength} lijnen per run` + (state.lines.length ? ` · ${pool.length} lijnen in de selectie` : '');
 		$('paceValue').textContent = (settings.pace / 1000).toFixed(1).replace('.', ',') + ' s';
 		$('animValue').textContent = settings.animMs ? (settings.animMs / 1000).toFixed(2).replace('.', ',') + ' s' : 'uit';
 	}
@@ -988,7 +1112,7 @@
 		document.querySelectorAll('input[name="side"]').forEach(r => r.addEventListener('change', () => {
 			settings.side = r.value;
 			settings.events = [];
-			saveSettings();
+			clearFocus();
 			buildSelectionUi();
 			renderStats();
 			updateSummary();
@@ -996,32 +1120,26 @@
 		}));
 		$('eventList').addEventListener('change', () => {
 			settings.events = selectedEvents();
-			saveSettings();
-			renderStats();
-			updateSummary();
+			clearFocus();
+			refreshSelection();
 		});
 		$('lineList').addEventListener('change', (e) => {
-			const id = e.target.dataset.line;
-			if (!id) return;
-			const set = new Set(settings.excluded);
-			if (e.target.checked) set.delete(id); else set.add(id);
-			settings.excluded = Array.from(set);
-			saveSettings();
-			buildSelectionUi();
-			$('lineDetails').open = true;
-			renderStats();
-			updateSummary();
+			const { line, group } = e.target.dataset;
+			if (line) setLines([line], e.target.checked);
+			else if (group) setLines(shownGroups[group].lines.map(l => l.id), e.target.checked);
 		});
-		$('linesAll').addEventListener('click', () => {
-			const visible = new Set(Array.from(document.querySelectorAll('#lineList input[data-line]')).map(i => i.dataset.line));
-			settings.excluded = settings.excluded.filter(id => !visible.has(id));
-			saveSettings(); buildSelectionUi(); renderStats(); updateSummary();
+		$('lineList').addEventListener('click', (e) => {
+			const button = e.target.closest('button[data-focus]');
+			if (!button) return;
+			const { label, lines } = shownGroups[button.dataset.focus];
+			setFocus(lines, label + (shownQuery ? `, gezocht op "${shownQuery}"` : ''));
 		});
-		$('linesNone').addEventListener('click', () => {
-			const visible = Array.from(document.querySelectorAll('#lineList input[data-line]')).map(i => i.dataset.line);
-			settings.excluded = Array.from(new Set(settings.excluded.concat(visible)));
-			saveSettings(); buildSelectionUi(); renderStats(); updateSummary();
-		});
+		$('lineSearch').addEventListener('input', renderLineList);
+		$('focusFound').addEventListener('click', () => setFocus(Finder.uniqueLines(foundEntries), `gezocht op "${shownQuery}"`));
+		$('focusBack').addEventListener('click', () => { clearFocus(); refreshSelection(); });
+		// Tijdens het zoeken gelden deze twee alleen voor de gevonden lijnen.
+		$('linesAll').addEventListener('click', () => setLines(foundEntries.map(e => e.line.id), true));
+		$('linesNone').addEventListener('click', () => setLines(foundEntries.map(e => e.line.id), false));
 		$('practiceSet').addEventListener('change', e => { settings.set = e.target.value; saveSettings(); updateSummary(); });
 		$('runLength').addEventListener('change', e => {
 			settings.runLength = Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 10));
@@ -1032,7 +1150,7 @@
 		$('animMs').addEventListener('input', e => { settings.animMs = Number(e.target.value); saveSettings(); updateSummary(); });
 		$('autoNext').addEventListener('change', e => { settings.autoNext = e.target.checked; saveSettings(); });
 		$('engineOn').addEventListener('change', e => { settings.engine = e.target.checked; saveSettings(); renderEval(); });
-		$('includeGaps').addEventListener('change', e => { settings.includeGaps = e.target.checked; saveSettings(); renderStats(); updateSummary(); });
+		$('includeGaps').addEventListener('change', e => { settings.includeGaps = e.target.checked; saveSettings(); refreshSelection(); });
 		$('pieceSet').addEventListener('change', e => { settings.pieceSet = e.target.value; saveSettings(); applyLook(); });
 		$('boardTheme').addEventListener('change', e => { settings.boardTheme = e.target.value; saveSettings(); applyLook(); });
 		$('vaultName').addEventListener('change', e => { settings.vaultName = e.target.value.trim() || DEFAULT_SETTINGS.vaultName; saveSettings(); renderNote(); });
@@ -1150,7 +1268,7 @@
 		});
 
 		document.addEventListener('keydown', (e) => {
-			if (e.target.closest && e.target.closest('input, textarea, select')) return;
+			if (e.target.closest && e.target.closest('input, textarea, select, summary')) return;
 			if (e.key === 'h' || e.key === 'H') $('hintBtn').click();
 			const nav = { ArrowLeft: 'navBack', ArrowRight: 'navFwd', Home: 'navStart', End: 'navEnd' }[e.key];
 			if (nav && state.drill) { e.preventDefault(); $(nav).click(); }

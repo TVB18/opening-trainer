@@ -61,6 +61,15 @@ paid Chessly courses.
   of the line; you play yours. A legal move that is not your repertoire move
   is taken back and counts as a mistake; after two wrong tries the right move
   is shown. Illegal moves are simply refused.
+- **Losse lijnen kiezen** lists the lines per opening, chapter and study. Tick a
+  chapter, a study or a single line on or off. The search field filters while you
+  type, on names (`catalan`), a study or chapter number (`9.1`, `9`), moves from the
+  start (`1.c4 e6 2.Nf3` or `c4 e6 Nf3`), a move at a given number (`4...dxc4`), one
+  move anywhere (`Ne5`), or a combination (`catalan Ne5`). While searching,
+  **Alle aan** and **Alle uit** only change the lines found (`js/finder.js`).
+- **Oefen alleen deze** starts a run with only that chapter, study or search
+  result, also lines you had ticked off. Your own selection is kept: **Terug naar
+  mijn selectie** restores it, and so does changing the colour, an opening or a tick.
 - Lines are weighted by frequency × weakness: a line you never practised
   counts double, and every recent mistake makes it more likely
   (`lineWeight()` in `js/trainer.js`). The previous line is avoided.

@@ -138,6 +138,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--neon-cyan); }
 
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
 .settings-grid[hidden] { display: none; }
+.focus-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 12px; border: 1px solid var(--neon-amber); border-radius: 12px; font-size: 0.9rem; }
+.focus-bar[hidden] { display: none; }
 .group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
@@ -149,8 +151,22 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--neon-cyan); }
 .chip:has(input:checked) { border-color: var(--neon-cyan); color: #ecfeff; }
 
 details summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
-.line-list { max-height: 260px; overflow: auto; margin-top: 8px; display: flex; flex-direction: column; gap: 2px; font-size: 0.82rem; }
-.line-list h4 { margin: 8px 0 2px; font-size: 0.8rem; color: var(--neon-blue); }
+/* Open lijst: breder, zodat een lijn op één of twee regels past; de groep blijft op haar plaats. */
+@media (min-width: 901px) { .settings-grid .group:has(#lineDetails[open]) { grid-column: 2 / -1; } }
+.line-tools { margin-top: 8px; font-size: 0.85rem; }
+.line-list { max-height: 420px; overflow: auto; margin-top: 8px; font-size: 0.85rem; }
+.line-list h4 { margin: 10px 0 4px; font-size: 0.85rem; color: var(--neon-blue); }
+.line-list details details { margin-left: 18px; }
+.line-list summary { display: flex; gap: 8px; align-items: center; margin: 0; padding: 4px 6px; border-radius: 8px; font-size: inherit; }
+.line-list summary:hover { background: var(--panel-2); }
+.line-list summary::before { content: '▸'; color: var(--muted); }
+.line-list details[open] > summary::before { content: '▾'; }
+.line-list summary .name { flex: 1; min-width: 0; }
+.line-list summary .count { color: var(--muted); white-space: nowrap; }
+.line-list summary button { white-space: nowrap; padding: 3px 8px; font-size: 0.78rem; }
+.line-list input { flex: none; }
+.line-list .study-lines { margin: 2px 0 8px 30px; display: flex; flex-direction: column; gap: 3px; }
+.line-list .study-lines .shared { margin: 0; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
 .line-list label { display: flex; gap: 6px; align-items: baseline; font-family: ui-monospace, Consolas, monospace; }
 .line-list .gap-tag { color: var(--neon-amber); font-family: Inter, system-ui, sans-serif; }
 
